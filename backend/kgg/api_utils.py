@@ -6,7 +6,7 @@ from collections import defaultdict
 import networkx as nx
 import pandas as pd
 import requests
-from chembl_webresource_client.new_client import new_client
+from backend.utils.chembl_client import new_client  # lazy: no network at import
 from chembl_webresource_client.http_errors import BaseHttpException, HttpApplicationError
 from pybel import BELGraph
 from pybel.dsl import Protein, Abundance, Pathology, BiologicalProcess, Gene

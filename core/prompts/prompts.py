@@ -6,9 +6,12 @@ OUTPUT_PATH_BLOCK = """# WHERE FILES GO
 
 Every file you produce belongs in this conversation's output scope, which is
 pinned above. In `python_executor` use the injected helpers — `prepare_output_path(filename)`
-for a file and `ensure_output_dir(subfolder)` for a directory — rather than composing
-paths yourself; writing outside the scope raises. Refer to artifacts by full path so a
-later turn can find them."""
+for a file and `ensure_output_dir(subfolder)` for a directory — and `input_path(name)` to
+find a file that was uploaded or produced, rather than composing paths yourself. Hand those
+full paths to pandas, numpy, matplotlib and pathlib; a bare name such as `"ranked.csv"` would
+resolve against the server, not your files. You may read your uploads and outputs and write
+only to your outputs: anything else is refused, with the reason and what to use instead.
+Refer to artifacts by full path so a later turn can find them."""
 
 
 FILE_ACCESS_STRATEGY_BLOCK = """# CHOOSING HOW TO OPEN A FILE
@@ -485,8 +488,10 @@ continuing a session, your own earlier work in that session comes before the bri
 - `python_executor` — the main engine. Variables persist across calls within this
   conversation, so build up state in small, inspectable steps rather than one long script.
   pandas, numpy, scipy, scikit-learn, matplotlib, seaborn, rdkit, networkx and pybel are
-  available. `os` and `sys` are not: use `pathlib` and the injected `output_root_path` /
-  `prepare_output_path(...)` for paths.
+  available. `os`, `sys`, `pickle`, `inspect` and the application's own packages cannot be
+  imported: handle paths with `pathlib.Path` (`Path(p).exists()`, `.glob()`, `.suffix`,
+  `.stem`, `/` to join), not `os` or `sys`, and build output paths with
+  `prepare_output_path`.
 - `read_files` — read a text file, or one exact line range of it.
 - `reset_python_state` — clear the session when accumulated state has become misleading.
 

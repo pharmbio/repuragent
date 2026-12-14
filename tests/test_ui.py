@@ -215,7 +215,7 @@ def test_the_deliverable_is_styled_as_a_document() -> None:
             }
         },
     )
-    html = state.messages[-1].content.value
+    html = state.messages[-1].content
     assert "agent-block-content--report" in html
     assert "agent-message-section--report" in html
 
@@ -237,11 +237,11 @@ def test_the_deliverable_is_styled_as_a_document() -> None:
             }
         },
     )
-    assert "<table>" in state.messages[-1].content.value
+    assert "<table>" in state.messages[-1].content
 
     state = _state()
     process_chunk(state, {"planning_agent": {"messages": [AIMessage(content="📋 **PLAN:** x", name="planning_agent", id="p9")]}})
-    assert "agent-block-content--plan" in state.messages[-1].content.value
+    assert "agent-block-content--plan" in state.messages[-1].content
 
 
 def test_snapshot_round_trip_preserves_tool_outcomes() -> None:
@@ -287,11 +287,40 @@ def test_snapshot_round_trip_preserves_tool_outcomes() -> None:
     )
 
 
-# --- Panels and the output contract -------------------------------------------
+# --- What the browser is sent -------------------------------------------------
 
 
-def test_plan_panel_renders_the_file() -> None:
-    from app.ui.progress_panel import progress_markup
+def test_retrieval_results_are_shown_in_full() -> None:
+    """The passage is the finding: a reader checking a cited claim has to see the
+    same text the agent was handed, not its head and tail."""
+
+    from app.ui import tool_display as display
+
+    # Above MAX_INLINE_RESULT_CHARS, and near a real 3-parent SOP result.
+    passage = "Content: " + ("phospholipidosis threshold " * 500)
+    assert len(passage) > display.MAX_INLINE_RESULT_CHARS
+
+    for name in display.FULL_RESULT_TOOLS:
+        body = display.render_result_body(name, passage)
+        assert "characters hidden" not in body, name
+        assert passage[len(passage) // 2 : len(passage) // 2 + 60] in body, name
+        # Bounded by scrolling, not by clipping, so one result cannot own the page.
+        assert "tool-code-block--full" in body, name
+
+    # Every other tool keeps the clip.
+    other = display.render_result_body("annotate_chemicals", passage)
+    assert "characters hidden" in other
+    assert "tool-code-block--full" not in other
+
+    # A failure is clipped whatever the tool: a stack trace has no middle worth keeping.
+    failed = display.render_result_body(
+        "protocol_search_sop", {"ok": False, "error": passage}
+    )
+    assert "characters hidden" in failed
+
+
+def test_the_plan_is_sent_from_the_file() -> None:
+    from app.web.payloads import plan_payload
     from backend.utils import plan_store
 
     with scoped_results_root():
@@ -308,194 +337,83 @@ def test_plan_panel_renders_the_file() -> None:
         )
         plan_store.update_step(step_number=1, status="completed", note="412 drugs", **scope)
 
-        markup = progress_markup("conv")
-        assert "Task monitor" in markup
-        assert "1/2" in markup
-        assert "Find AML candidates" in markup
-        assert "Step 2 of 2" in markup
-        assert "plan-step--done" in markup
-        assert "Research Agent" in markup and "412 drugs" in markup
-        assert "Phase 3 or later" in markup
+        plan = plan_payload("conv")
+        assert plan["goal"] == "Find AML candidates"
+        assert (plan["done"], plan["total"]) == (1, 2)
+        assert plan["constraints"] == ["Phase 3 or later"]
+        first, second = plan["steps"]
+        assert first["status"] == "done" and first["agent"] == "Research Agent" and first["note"] == "412 drugs"
+        assert second["status"] == "pending"
 
         # Nothing to show for a conversation with no plan.
-        assert progress_markup("other") == ""
+        assert plan_payload("other") is None
 
 
-def test_plan_panel_pulses_only_while_the_run_is_in_flight() -> None:
-    '''`in_progress` in the file outlives the run; the dot must not.'''
+def test_a_block_is_sent_with_its_header_and_rendered_body() -> None:
+    from app.ui.chat_timeline import append_user_message, process_chunk
+    from app.web.payloads import entries_payload, entry_hash
 
-    from app.ui.progress_panel import progress_markup
-    from backend.utils import plan_store
-
-    with scoped_results_root():
-        scope = {"conversation_id": "conv"}
-        plan_store.start_run(
-            goal="Find AML candidates",
-            steps=[plan_store.PlanStep(number=1, title="Build the graph", agent="research_agent")],
-            kind="complex",
-            **scope,
-        )
-        plan_store.update_step(step_number=1, status="in_progress", **scope)
-
-        assert "plan-panel__pulse" in progress_markup("conv", running=True)
-        assert "plan-panel__pulse" not in progress_markup("conv")
-
-
-def test_the_stylesheet_survives_gradios_prefixer() -> None:
-    '''Two traps that cost an afternoon each, pinned so they cannot come back.
-
-    Gradio rewrites every selector in `css=` to `.gradio-container ... .contain
-    <selector>`, and it rewrites the arguments *inside* `:is()` as it goes — which
-    turns a bare tag list into a class chain and quietly lifts that rule above the
-    specific ones written after it. And CSS comments do not nest: an inner marker
-    ends the block early, after which the explanatory prose is parsed as CSS and
-    swallows whole rules — that is how `#chatbot-panel`'s own font-size vanished.
-    '''
-
-    import re
-
-    from app.ui.theme import APP_CSS
-
-    position = 0
-    while True:
-        opened = APP_CSS.find("/*", position)
-        if opened < 0:
-            break
-        closed = APP_CSS.find("*/", opened + 2)
-        assert closed > 0, "unterminated CSS comment"
-        inner = APP_CSS.find("/*", opened + 2)
-        assert not (0 <= inner < closed), f"nested CSS comment near {APP_CSS[opened:opened + 70]!r}"
-        position = closed + 2
-
-    rules = re.sub(r"/\*.*?\*/", "", APP_CSS, flags=re.DOTALL)
-    assert ":is(" not in rules, "`:is()` in a selector is mangled by gradio's prefixer"
-
-    # Sizes come from the scale, so neighbouring elements cannot drift a
-    # hundredth of a rem apart again.
-    literals = [
-        value
-        for value in re.findall(r"font-size:\s*([^;!}]+?)\s*(?:!important)?\s*[;}]", rules)
-        if not value.startswith("var(") and value not in {"inherit", "0.9em"}
-    ]
-    assert not literals, f"font sizes outside the scale: {sorted(set(literals))}"
-
-
-def test_a_checkbox_keeps_the_tick_gradio_paints() -> None:
-    '''The episodic-memory toggle has to look toggled.
-
-    Gradio renders a checkbox with `appearance: none` and paints the tick with a
-    `background-image` on `:checked`. The sidebar's field styling used the
-    `background` SHORTHAND with `!important`, which resets `background-image` to
-    none in every state — so the box looked identical checked and unchecked, and
-    the toggle read as a dead control even though it was flipping state.
-    '''
-
-    import re
-
-    from app.ui.theme import APP_CSS
-
-    rules = re.sub(r"/\*.*?\*/", "", APP_CSS, flags=re.DOTALL)
-    assert '#sidebar-column input:not([type="checkbox"])' in rules, (
-        "the text-field rule must exclude checkboxes"
+    state = _state()
+    append_user_message(state, "Find AML candidates")
+    process_chunk(
+        state,
+        {
+            "research_agent": {
+                "messages": [
+                    AIMessage(
+                        content="Building.",
+                        name="research_agent",
+                        id="m1",
+                        tool_calls=[{"name": "create_knowledge_graph", "args": {"disease_id": "MONDO:1"}, "id": "c1"}],
+                    )
+                ]
+            }
+        },
     )
-    for block in re.finditer(r"([^{}]*)\{([^}]*)\}", rules):
-        selector, body = block.group(1).strip(), block.group(2)
-        targets_checkbox = 'input[type="checkbox"]' in selector.replace(
-            ':not([type="checkbox"])', ""
-        )
-        if not targets_checkbox:
-            continue
-        assert not re.search(r"(^|;)\s*background\s*:", body), (
-            f"`background` shorthand on a checkbox erases its tick: {selector}"
-        )
+    user, block = entries_payload(state)
+    assert user == {"i": 0, "kind": "user", "text": "Find AML candidates"}
+    assert block["kind"] == "block" and block["title"] == "Research Agent"
+    assert block["status"] == "pending" and block["tool_count"] == 1
+    assert block["variant"] == "activity" and "tool-entry" in block["html"]
+
+    # Equal entries hash equal, so an unchanged block is not re-sent.
+    assert entry_hash(block) == entry_hash(dict(block))
+    process_chunk(
+        state,
+        {"research_agent": {"messages": [ToolMessage(content="/tmp/kg.pkl", name="create_knowledge_graph", tool_call_id="c1", id="m2")]}},
+    )
+    assert entry_hash(entries_payload(state)[1]) != entry_hash(block)
 
 
-def test_panels_are_only_sent_when_they_change() -> None:
-    import gradio as gr
+def test_a_file_key_cannot_leave_the_conversation() -> None:
+    import app.config as config
+    import app.web.payloads as payloads
+    from backend.utils.output_paths import task_file_path
 
-    from app.ui.conversation_panel import conversation_panel_update
-    from app.ui.progress_panel import progress_update
+    with scoped_results_root() as root:
+        original = payloads._BASES[payloads.RESULTS_LABEL]
+        # Resolved, as `app.config` resolves the real roots: a temp directory on macOS
+        # sits behind a symlink, and a path is compared after resolving.
+        root = root.resolve()
+        payloads._BASES[payloads.RESULTS_LABEL] = root
+        try:
+            mine = task_file_path("top20.csv", conversation_id="conv")
+            mine.write_text("a,b\n1,2\n")
+            theirs = task_file_path("secret.csv", conversation_id="other")
+            theirs.write_text("x\n")
 
-    with scoped_results_root():
-        state = _state()
-        state.thread_ids = [{"thread_id": "conv", "title": "AML"}]
+            listed = payloads.list_files("conv")
+            assert [row["name"] for row in listed] == ["top20.csv"]
+            assert listed[0]["kind"] == "table" and listed[0]["role"] == "output"
 
-        first = conversation_panel_update(state)
-        assert not isinstance(first, gr.skip().__class__) or first != gr.skip()
-        second = conversation_panel_update(state)
-        assert second == gr.skip()
-
-        assert progress_update(state) is not None
-        assert progress_update(state) == gr.skip()
-
-
-def test_render_matches_the_wired_outputs() -> None:
-    '''`render` and `layout`'s output list must stay the same length.
-
-    `render` is the *only* projection in this build. The web build has a second one
-    that appends the sign-in controls, and every handler had to pick the right one;
-    with no sign-in there is one shape and nothing to pick.
-    '''
-
-    import inspect
-
-    from app.ui import layout
-    from app.ui.projection import render
-
-    state = _state()
-    with scoped_results_root():
-        workspace = render(state)
-
-    source = inspect.getsource(layout.build_demo)
-    body = source.split("workspace_outputs = [", 1)[1].split("]", 1)[0]
-    wired = [line.strip().rstrip(",") for line in body.strip().splitlines() if line.strip()]
-    assert len(workspace) == len(wired), (len(workspace), wired)
-
-
-def test_every_conversation_can_be_deleted() -> None:
-    '''There are no shared read-only conversations here, so every card gets a bin.'''
-
-    from app.ui.conversation_panel import conversation_panel_markup
-
-    state = _state()
-    state.thread_ids = [
-        {"thread_id": "conv", "title": "My task"},
-        {"thread_id": "other", "title": "Another task"},
-    ]
-    with scoped_results_root():
-        markup = conversation_panel_markup(state)
-    assert markup.count("data-delete-thread") == 2
-
-
-def test_stop_and_send_are_mutually_exclusive() -> None:
-    from app.ui.projection import control_updates
-
-    state = _state()
-    send, stop = control_updates(state)
-    assert send["interactive"] is True and stop["interactive"] is False
-
-    state.running_threads.add("conv")
-    send, stop = control_updates(state)
-    assert send["interactive"] is False and stop["interactive"] is True
-
-
-def test_approval_gate_is_visible_only_while_paused() -> None:
-    from app.ui.approval import approval_updates
-
-    banner, approve, changes = approval_updates(None)
-    assert banner["visible"] is False and approve["visible"] is False and changes["visible"] is False
-
-    banner, approve, changes = approval_updates({"type": "plan_review", "message": "Review it."})
-    assert banner["visible"] is True and approve["visible"] is True and changes["visible"] is True
-    assert "Waiting for your approval" in banner["value"]
-    assert "Review it." in banner["value"]
-
-
-def test_build_demo_constructs() -> None:
-    from app.ui.layout import build_demo
-
-    demo = build_demo()
-    assert demo is not None
+            assert payloads.resolve_file("conv", listed[0]["key"]) == mine.resolve()
+            # Another conversation's file, a traversal, and an unknown root are all refused.
+            other_key = "results:" + theirs.resolve().relative_to(root).as_posix()
+            assert payloads.resolve_file("conv", other_key) is None
+            assert payloads.resolve_file("conv", "results:../../etc/passwd") is None
+            assert payloads.resolve_file("conv", "elsewhere:top20.csv") is None
+        finally:
+            payloads._BASES[payloads.RESULTS_LABEL] = original
 
 
 if __name__ == "__main__":

@@ -12,10 +12,8 @@ conversation id is the whole scope hierarchy.
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import os
-import secrets
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -54,9 +52,6 @@ def _float_env(name: str, default: float) -> float:
         return default
 
 
-# Gradio pings its analytics endpoint on startup. This app handles unpublished
-# research data on someone's own machine, so telemetry is off unless opted in.
-os.environ.setdefault("GRADIO_ANALYTICS_ENABLED", "False")
 # Silences the tokenizers fork warning that HuggingFace emits under uvicorn.
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 
@@ -126,20 +121,25 @@ DATABASE_TIMEOUT_SECONDS = _float_env("DATABASE_TIMEOUT_SECONDS", 30.0)
 # --- Models -------------------------------------------------------------------
 # One knob per role. The planner and the data agent do the hardest reasoning; the
 # routers and judges are single-decision calls and run on a smaller model.
+# Every one of them is called through the Responses API (`backend/utils/openai_chat.py`).
+# gpt-5-mini and gpt-5-nano were retired: gpt-6.1-terra and gpt-6-luna replace them.
 
 PLANNING_MODEL = os.environ.get("PLANNING_MODEL", "gpt-5.2-2025-12-11")
 SUPERVISOR_MODEL = os.environ.get("SUPERVISOR_MODEL", "gpt-5.2-2025-12-11")
 DATA_MODEL = os.environ.get("DATA_MODEL", "gpt-5.2-2025-12-11")
-RESEARCH_MODEL = os.environ.get("RESEARCH_MODEL", "gpt-5-mini-2025-08-07")
-PREDICTION_MODEL = os.environ.get("PREDICTION_MODEL", "gpt-5-mini-2025-08-07")
-REPORT_MODEL = os.environ.get("REPORT_MODEL", "gpt-5-mini-2025-08-07")
-TASK_CLASSIFIER_MODEL = os.environ.get("TASK_CLASSIFIER_MODEL", "gpt-5-mini-2025-08-07")
-APPROVAL_JUDGE_MODEL = os.environ.get("APPROVAL_JUDGE_MODEL", "gpt-5-nano-2025-08-07")
+RESEARCH_MODEL = os.environ.get("RESEARCH_MODEL", "gpt-6.1-terra")
+PREDICTION_MODEL = os.environ.get("PREDICTION_MODEL", "gpt-6.1-terra")
+REPORT_MODEL = os.environ.get("REPORT_MODEL", "gpt-6.1-terra")
+TASK_CLASSIFIER_MODEL = os.environ.get("TASK_CLASSIFIER_MODEL", "gpt-6.1-terra")
+APPROVAL_JUDGE_MODEL = os.environ.get("APPROVAL_JUDGE_MODEL", "gpt-6-luna")
 CONTEXT_SUMMARY_MODEL = os.environ.get("CONTEXT_SUMMARY_MODEL", "gpt-5.2-2025-12-11")
-EPISODE_EXTRACTION_MODEL = os.environ.get("EPISODE_EXTRACTION_MODEL", "gpt-4o-mini-2024-07-18")
+# Was gpt-4o-mini. Every model is built with `include=["reasoning.encrypted_content"]`,
+# which a non-reasoning model refuses outright ("Encrypted content is not supported
+# with this model"), so "Remember this plan" failed on every click.
+EPISODE_EXTRACTION_MODEL = os.environ.get("EPISODE_EXTRACTION_MODEL", "gpt-6-luna")
 
 # SOP indexing
-SOP_IMAGE_DESCRIPTION_MODEL = os.environ.get("SOP_IMAGE_DESCRIPTION_MODEL", "gpt-5-mini-2025-08-07")
+SOP_IMAGE_DESCRIPTION_MODEL = os.environ.get("SOP_IMAGE_DESCRIPTION_MODEL", "gpt-6.1-terra")
 SOP_EMBEDDING_MODEL = os.environ.get("SOP_EMBEDDING_MODEL", "text-embedding-3-large")
 
 # Counts every superstep across the graph and its sub-agents, so roughly two per
@@ -149,10 +149,23 @@ RECURSION_LIMIT = _int_env("RECURSION_LIMIT", 250)
 
 # --- Server -------------------------------------------------------------------
 
-GRADIO_SERVER_NAME = os.environ.get("GRADIO_SERVER_NAME", "0.0.0.0")
-GRADIO_SERVER_PORT = _int_env("GRADIO_SERVER_PORT", 7860)
-UI_QUEUE_MAX_SIZE = _int_env("UI_QUEUE_MAX_SIZE", 128)
-UI_CONCURRENCY_LIMIT = _int_env("UI_CONCURRENCY_LIMIT", 8)
+# There is no sign-in, so whoever can reach the port can read every conversation and
+# file. The default therefore listens on this machine only. Docker sets SERVER_HOST to
+# 0.0.0.0 *inside* the container and publishes the port on 127.0.0.1 alone (see
+# docker-compose.yml). `GRADIO_SERVER_*` are still read as fallbacks, so an existing
+# `.env` keeps working after the Gradio UI was replaced.
+SERVER_HOST = os.environ.get("SERVER_HOST") or os.environ.get("GRADIO_SERVER_NAME") or "127.0.0.1"
+SERVER_PORT = _int_env("SERVER_PORT", _int_env("GRADIO_SERVER_PORT", 7860))
+# Host names a request may arrive under (`app/web/guard.py`). A page served from any
+# other name — a DNS-rebinding attack, typically — is refused. Add a LAN name here
+# only if you deliberately expose the app; `*` disables the check.
+ALLOWED_HOSTS = [
+    item.strip()
+    for item in os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1,::1,0.0.0.0").split(",")
+    if item.strip()
+]
+MAX_UPLOAD_MB = _int_env("MAX_UPLOAD_MB", 200)
+CASE_STUDIES_ROOT = Path(os.environ.get("CASE_STUDIES_ROOT", REPO_ROOT / "case_studies")).resolve()
 FILE_LIST_REFRESH_INTERVAL_SECONDS = _float_env("FILE_LIST_REFRESH_INTERVAL_SECONDS", 1.0)
 
 # --- Files --------------------------------------------------------------------
@@ -166,40 +179,8 @@ RETENTION_INTERVAL_SECONDS = _int_env("RETENTION_INTERVAL_SECONDS", 1800)
 DEFAULT_CONVERSATION_TITLE = os.environ.get("DEFAULT_CONVERSATION_TITLE", "New conversation")
 
 
-def _download_token_secret() -> bytes:
-    '''Key that signs download links.
-
-    With no accounts a download link proves only that it was minted by this process
-    and has not expired, which is what stops a crafted `?token=` from reading a file
-    outside the two managed roots. An explicit `FILE_DOWNLOAD_SECRET` makes links
-    survive a restart; without one the key is random per process, which is harmless
-    because links expire in minutes.
-
-    Returns:
-    ----------
-    secret (bytes): the key download links are signed with, from the environment or generated per process.
-    '''
-
-    configured = os.environ.get("FILE_DOWNLOAD_SECRET")
-    if configured:
-        return configured.encode("utf-8")
-    logger.debug(
-        "No FILE_DOWNLOAD_SECRET set; signing download links with a per-process key. "
-        "Existing links stop working on restart."
-    )
-    return secrets.token_bytes(32)
-
-
-DOWNLOAD_TOKEN_SECRET = _download_token_secret()
-# A link is minted inside a time bucket rather than at the exact second, so an
-# unchanged file list re-renders to byte-identical markup and the sidebar can be
-# skipped instead of replaced. The TTL is sized so quantisation cannot shorten a
-# link below its former fixed lifetime (TTL - BUCKET = 600 s).
-DOWNLOAD_TOKEN_BUCKET_SECONDS = _int_env("DOWNLOAD_TOKEN_BUCKET_SECONDS", 300)
-DOWNLOAD_TTL_SECONDS = _int_env("FILE_DOWNLOAD_TOKEN_TTL_SECONDS", 900)
-
 # --- Streaming ----------------------------------------------------------------
-# Tokens are coalesced before reaching Gradio: one UI update per token would
+# Tokens are coalesced before reaching the browser: one UI update per token would
 # re-render the whole timeline hundreds of times a second.
 
 STREAM_TOKENS = _bool_env("STREAM_TOKENS", True)
@@ -266,6 +247,27 @@ PYTHON_SESSION_CACHE_SIZE = _int_env("PYTHON_SESSION_CACHE_SIZE", 32)
 # runaway loop holds the conversation's interpreter lock forever. Generous, because
 # a genuine knowledge-graph traversal is slow (0 disables).
 PYTHON_EXEC_TIMEOUT_SECONDS = _int_env("PYTHON_EXEC_TIMEOUT_SECONDS", 900)
+# What agent-written Python may touch (backend/utils/scope_policy.py). A
+# conversation reads and writes its own outputs, reads its own uploads, and reads
+# the roots below; everything else is refused. On a personal machine that is what
+# keeps an agent's code away from the rest of your files. `enforce` blocks, `log`
+# only records what it would have blocked, `off` disables the runtime check.
+PYTHON_SCOPE_ENFORCEMENT = os.environ.get("PYTHON_SCOPE_ENFORCEMENT", "enforce").strip().lower()
+# Read-only folders of skills and reference data. A missing folder is skipped.
+SKILLS_ROOT = Path(os.environ.get("SKILLS_ROOT", REPO_ROOT / "skills")).resolve()
+PYTHON_EXTRA_READ_ROOTS = [
+    Path(item).resolve()
+    for item in [str(DATA_ROOT / "api_related_data"), *os.environ.get("PYTHON_EXTRA_READ_ROOTS", "").split(os.pathsep)]
+    if item.strip()
+]
+# Outbound connections from agent-written Python: `public-only` refuses loopback,
+# private, link-local and metadata addresses (this app's own port among them);
+# `open` allows everything; `none` refuses every connection.
+PYTHON_NETWORK_POLICY = os.environ.get("PYTHON_NETWORK_POLICY", "public-only").strip().lower()
+# Private ranges to allow anyway, e.g. an egress proxy: comma-separated CIDRs.
+PYTHON_NETWORK_ALLOWED_CIDRS = [
+    item.strip() for item in os.environ.get("PYTHON_NETWORK_ALLOWED_CIDRS", "").split(",") if item.strip()
+]
 # Save matplotlib figures a run leaves unsaved into the conversation output scope.
 # The server is headless, so plt.show() is a no-op and an unsaved figure — often the
 # actual deliverable — is lost silently.

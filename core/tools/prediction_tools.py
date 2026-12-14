@@ -44,6 +44,7 @@ from backend.utils.cancellation import ExecutionCancelled, cancel_event
 from backend.utils.cancellation import cancellable_tqdm as tqdm  # every tqdm loop is a Stop checkpoint
 from backend.utils.chemical_annotator.chembl_utils import chembl_get_id
 from backend.utils.output_paths import task_file_path
+from backend.utils.scope_policy import as_scoped_file
 
 
 class PredictionError(RuntimeError):
@@ -73,11 +74,15 @@ def smiles_csv(smiles_input: Union[str, List[str]]) -> str:
 
     smiles_list: List[str] = []
 
-    if isinstance(smiles_input, str) and os.path.isfile(smiles_input):
-        ext = os.path.splitext(smiles_input)[-1].lower()
+    try:
+        smiles_file = as_scoped_file(smiles_input)
+    except PermissionError as exc:
+        raise PredictionError(str(exc)) from exc
+    if smiles_file:
+        ext = os.path.splitext(smiles_file)[-1].lower()
         if ext not in (".csv", ".tsv"):
             raise PredictionError("Only CSV or TSV files are supported for SMILES input.")
-        frame = pd.read_csv(smiles_input, sep="\t" if ext == ".tsv" else ",")
+        frame = pd.read_csv(smiles_file, sep="\t" if ext == ".tsv" else ",")
         frame.columns = [str(col).lower() for col in frame.columns]
         matches = [col for col in frame.columns if "smiles" in col]
         if not matches:
@@ -707,6 +712,13 @@ def predict_repurposedrugs(
             raise ValueError("query is empty")
         return items, len(items)
 
+    # A path in `query` must name a file in this conversation, and is then used by its full path
+    try:
+        scoped_query = as_scoped_file(query)
+    except PermissionError as exc:
+        return f"Error: {exc}"
+    if scoped_query:
+        query = scoped_query
     inputs, input_count = _extract_inputs(query)
     if name and input_count > 1:
         raise ValueError("name is only supported for a single query")

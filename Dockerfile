@@ -10,6 +10,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 ENV USER=repuragent
 ENV HOME=/home/$USER
 ENV PERSIST_ROOT=/home/$USER/app/persistence
+# Listen on every interface *inside* the container, so the published port reaches it.
+# docker-compose.yml publishes that port on the host's 127.0.0.1 only.
+ENV SERVER_HOST=0.0.0.0 \
+    SERVER_PORT=7860
 
 
 RUN useradd -m -u 1000 $USER
@@ -62,7 +66,7 @@ RUN chown -R $USER:$USER $HOME
 # Create volumes for persistent data and memory stores
 VOLUME ["/home/repuragent/app/persistence"]
 
-# Expose Gradio port
+# The web server (pages, API and event stream)
 EXPOSE 7860
 
 # Default command

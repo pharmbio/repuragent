@@ -7,6 +7,8 @@ or share an interpreter namespace with a conversation running at the same time.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import threading
 
 from tests.harness import scoped_conversation, scoped_results_root, scoped_roots
@@ -174,7 +176,8 @@ def test_python_tool_writes_only_inside_the_scope() -> None:
             # An absolute write outside the scope is refused.
             refused = python_executor.invoke({"code": "open('/tmp/rp-escape.txt','w').write('x')"})
             assert isinstance(refused, dict) and refused["ok"] is False
-            assert "output scope" in refused["error"]
+            assert "output folder" in refused["error"]
+            assert not Path("/tmp/rp-escape.txt").exists()
             reset_python_state.invoke({})
 
 
@@ -201,6 +204,11 @@ def test_introspection_escapes_are_refused() -> None:
         "dunder import": "from math import __loader__",
         "dunder write": "class A:\n    pass\nA.__getattribute__ = None",
         "asyncio subprocess": "import asyncio\nasyncio.create_subprocess_shell('true')",
+        # Not dunders at all: a generator hands over its live frame, and a frame the real
+        # globals of the module that made it; an event loop spawns processes itself.
+        "generator frame": "g = (x for x in [1])\ng.gi_frame",
+        "event-loop subprocess": "import asyncio\nasyncio.new_event_loop().subprocess_shell",
+        "thread hop": "import asyncio\nasyncio.to_thread",
     }
     reset_executor_state("escape")
     for label, code in escapes.items():
@@ -248,7 +256,7 @@ def test_ordinary_class_code_still_runs() -> None:
 def test_the_python_tool_cannot_import_the_host_or_the_app() -> None:
     from core.tools.python_executor import AUTHORIZED_IMPORTS, python_executor, reset_python_state
 
-    for module in ("os", "sys", "app", "backend", "core"):
+    for module in ("os", "sys", "app", "backend", "core", "dotenv", "inspect", "pickle"):
         assert module not in AUTHORIZED_IMPORTS, module
 
     with scoped_roots():
@@ -481,7 +489,8 @@ def test_read_files_resolves_and_bounds() -> None:
             # A bare name resolves against the repo, then uploads, then outputs.
             assert read_files.invoke({"file_path": "small.csv"}).startswith("a,b")
             assert read_files.invoke({"file_path": "uploaded.csv"}).startswith("smiles")
-            assert "Repuragent" in read_files.invoke({"file_path": "requirements.txt"})
+            # The repository is not readable: it holds `.env`.
+            assert "Error:" in read_files.invoke({"file_path": "requirements.txt"})
 
             # An explicit range is verbatim and never previewed.
             ranged = read_files.invoke({"file_path": "big.csv", "offset": 3, "limit": 2})
@@ -516,3 +525,38 @@ if __name__ == "__main__":
     from tests.harness import run_module_tests
 
     run_module_tests(globals())
+
+
+def test_read_files_renders_a_workbook_as_csv() -> None:
+    # The planning agent has read_files but no python_executor, so a workbook that
+    # read_files refused was a dead end for it.
+    import pandas as pd
+
+    from core.tools.read_files import read_files
+
+    with scoped_roots() as (results, _data):
+        scope_dir = results / "abc"
+        scope_dir.mkdir(parents=True)
+        single = scope_dir / "drugs_info.xlsx"
+        pd.DataFrame({"name": ["aspirin", "ibuprofen"], "smiles": ["CC(=O)O", "CC(C)C"]}).to_excel(
+            single, index=False
+        )
+        multi = scope_dir / "two_sheets.xlsx"
+        with pd.ExcelWriter(multi) as writer:
+            pd.DataFrame({"a": [1]}).to_excel(writer, sheet_name="first", index=False)
+            pd.DataFrame({"b": [2, 3]}).to_excel(writer, sheet_name="second", index=False)
+
+        with scoped_conversation("abc"):
+            text = read_files.invoke({"file_path": "drugs_info.xlsx"})
+            assert text.splitlines()[:3] == [
+                "--- sheet: Sheet1 (2 rows × 2 columns) ---",
+                "name,smiles",
+                "aspirin,CC(=O)O",
+            ]
+
+            both = read_files.invoke({"file_path": str(multi)})
+            assert "--- sheet: first (1 rows × 1 columns) ---" in both
+            assert "--- sheet: second (2 rows × 1 columns) ---" in both
+
+            ranged = read_files.invoke({"file_path": "drugs_info.xlsx", "offset": 4, "limit": 1})
+            assert ranged.splitlines()[2:] == ["ibuprofen,CC(C)C"]

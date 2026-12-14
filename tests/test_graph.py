@@ -84,6 +84,31 @@ async def _drive(app, payload, config) -> Tuple[List[str], List[Dict[str, Any]]]
 
 
 def test_full_complex_run() -> None:
+    _full_complex_run("chat")
+
+
+def test_full_complex_run_on_the_responses_api() -> None:
+    '''The same run, with every model replying the way the Responses API does.
+
+    Content is then a list of blocks — reasoning, text, `function_call` — and each
+    tool call is recorded twice, in `tool_calls` and in `content`. Every view the
+    middleware assembles still has to be one the provider accepts, the report still
+    has to arrive as text, and the reasoning an agent produced has to be replayed to it.
+    '''
+
+    models = _full_complex_run("responses")
+    replayed = [
+        block
+        for view in models["supervisor"].calls
+        for message in view
+        if isinstance(getattr(message, "content", None), list)
+        for block in message.content
+        if isinstance(block, dict) and block.get("type") == "reasoning"
+    ]
+    assert replayed, "the supervisor was never shown its own reasoning items"
+
+
+def _full_complex_run(shape: str) -> Dict[str, Any]:
     workdir = Path(tempfile.mkdtemp(prefix="repuragent-graph-"))
     try:
         import app.config as config
@@ -140,13 +165,15 @@ def test_full_complex_run() -> None:
                 ],
             ),
             AIMessage(content="Both steps are resolved."),
+            shape=shape,
         )
-        research = scripted(AIMessage(content="Knowledge graph built: 412 drugs, 88 proteins."))
-        prediction = scripted(AIMessage(content="hERG run complete; 3 of 20 flagged."))
-        data = scripted(AIMessage(content="(not used in this run)"))
-        planning = scripted(AIMessage(content=PLAN_TEXT))
+        research = scripted(AIMessage(content="Knowledge graph built: 412 drugs, 88 proteins."), shape=shape)
+        prediction = scripted(AIMessage(content="hERG run complete; 3 of 20 flagged."), shape=shape)
+        data = scripted(AIMessage(content="(not used in this run)"), shape=shape)
+        planning = scripted(AIMessage(content=PLAN_TEXT), shape=shape)
         report = scripted(
-            AIMessage(content="# Response Summary\n\n## Answer\nTwo candidates survive.")
+            AIMessage(content="# Response Summary\n\n## Answer\nTwo candidates survive."),
+            shape=shape,
         )
 
         system.reset_model_cache()
@@ -239,7 +266,7 @@ def test_full_complex_run() -> None:
             for message in final.values["messages"]
             if getattr(message, "name", "") == "report_agent_complex"
         ]
-        assert reports and reports[-1].content.startswith("# Response Summary"), reports
+        assert reports and reports[-1].text.startswith("# Response Summary"), reports
 
         # Every list the middleware assembled has to be one a provider would accept.
         # A scripted model takes anything, so without this the run can look healthy
@@ -256,6 +283,13 @@ def test_full_complex_run() -> None:
                 "report": report,
             }
         )
+        return {
+            "supervisor": supervisor,
+            "research": research,
+            "prediction": prediction,
+            "planning": planning,
+            "report": report,
+        }
     finally:
         import app.config as config
         import backend.utils.output_paths as output_paths

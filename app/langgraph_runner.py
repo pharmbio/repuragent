@@ -339,7 +339,7 @@ async def stream_langgraph_events(
     }
 
     # Binding the scope here only reaches consumers that iterate with a plain
-    # `async for`. `run_controller` pumps this generator with a Task per
+    # `async for`. `app/web/runs.py` pumps this generator with a Task per
     # `__anext__` so it can race the file-refresh tick, and a Task starts from its
     # own copy of the ambient context — so what is set here survives only the first
     # event. That caller pins an explicit context instead; see

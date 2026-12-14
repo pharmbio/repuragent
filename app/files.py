@@ -1,22 +1,18 @@
 '''Uploads and the sidebar's file list.
 
-Only the **active** conversation is ever scanned. The sidebar renders a file list
-for the active card alone — clicking any other card activates that thread and
-re-renders — so building them all put an O(conversations) filesystem crawl on the
-startup path and on the first message of every new conversation.
+Only the conversation on screen is ever scanned: listing every conversation's
+folders put an O(conversations) filesystem crawl on the startup path.
 '''
 
 from __future__ import annotations
 
 import hashlib
-import os
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import List, Optional
 
-from app.downloads import is_data_path
-from app.state import FileRecord, UIState
+from app.state import FileRecord
 from backend.utils.output_paths import list_task_files, remove_task_dir
 from backend.utils.storage_paths import thread_data_root
 
@@ -84,18 +80,6 @@ def scan_thread_files(thread_id: str) -> List[FileRecord]:
     return records
 
 
-def save_uploaded_file(uploaded_file, *, thread_id: Optional[str]) -> Tuple[Path, str]:
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    original = getattr(uploaded_file, "orig_name", None) or os.path.basename(uploaded_file.name)
-    stem, extension = os.path.splitext(original)
-    destination = thread_data_root(thread_id, create=True) / (
-        f"{sanitize_filename(stem)}_{timestamp}{extension}"
-    )
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy(uploaded_file.name, destination)
-    return destination, hash_file(destination)
-
-
 def delete_thread_data(thread_id: Optional[str]) -> None:
     if not thread_id:
         return
@@ -109,36 +93,11 @@ def clear_thread_uploads(thread_id: str) -> None:
     shutil.rmtree(thread_data_root(thread_id, create=False), ignore_errors=True)
 
 
-def refresh_thread_files(state: UIState, thread_id: Optional[str]) -> bool:
-    '''Rescan one thread's files. True when the list changed.
-
-    Parameters:
-    ---------
-    state (UIState): the state to update in place.
-    thread_id (str): the conversation to rescan, or None.
-
-    Returns:
-    ----------
-    changed (boolean): True when the list differs, so the sidebar is only re-sent when it must be.
-    '''
-
-    if not thread_id:
-        return False
-    previous = list(state.thread_files.get(thread_id, []))
-    current = scan_thread_files(thread_id)
-    state.thread_files[thread_id] = current
-    if thread_id == state.current_thread_id:
-        state.uploaded_files = [record for record in current if is_data_path(record.path)]
-    return current != previous
-
-
 __all__ = [
     "clear_thread_uploads",
     "delete_thread_data",
     "hash_file",
     "list_upload_files",
-    "refresh_thread_files",
     "sanitize_filename",
-    "save_uploaded_file",
     "scan_thread_files",
 ]

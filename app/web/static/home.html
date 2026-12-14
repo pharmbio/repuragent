@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RepurAgent · AI Scientist for Drug Repurposing</title>
+<meta name="description" content="Repuragent, a multi-agent system for drug repurposing, running on this machine.">
+<link rel="icon" href="/static/img/logo.png" type="image/png">
+<link rel="stylesheet" href="/static/css/app.css?v=20">
+</head>
+<body>
+<header class="site-nav">
+  <a class="brand" href="/home" aria-current="page"><img src="/static/img/logo.png" alt=""><span>Repuragent</span></a>
+  <span class="nav-spacer"></span>
+  <button class="nav-toggle" id="nav-toggle" aria-expanded="false" aria-controls="nav-links">Menu</button>
+  <nav class="nav-links" id="nav-links" aria-label="Main">
+    <a href="/workspace">WORKSPACE</a>
+    <a href="/case-study">CASE STUDY</a>
+    <a href="/documentation">DOCUMENTATION</a>
+    <a href="https://github.com/pharmbio/repuragent" target="_blank" rel="noopener noreferrer">GITHUB</a>
+  </nav>
+</header>
+<main class="home-page home-hero">
+  <div class="home-split">
+  <div class="home-graph">
+  <svg class="agent-graph" viewBox="0 0 1040 512" role="img" aria-label="How Repuragent works" aria-describedby="graph-desc">
+    <desc id="graph-desc">A request goes to the planning agent, which proposes a plan for your approval, or straight to the supervisor for a simple question. The supervisor delegates to the research, prediction and data agents and collects their results, then hands over to the report agent, which writes the answer.</desc>
+    <defs>
+      <marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M1 1.5 9 5 1 8.5z" fill="#fff"/></marker>
+    </defs>
+    <g class="edges">
+      <path class="edge dash" d="M460 50C340 80 340 175 400 208" marker-end="url(#ah)"/>
+      <path class="edge" d="M610 50C700 60 850 62 850 92" marker-end="url(#ah)"/>
+      <path class="edge" d="M850 168C850 205 660 190 650 208" marker-end="url(#ah)"/>
+      <path class="edge" d="M360 266C360 300 121 292 121 330" marker-start="url(#ah)" marker-end="url(#ah)"/>
+      <path class="edge" d="M460 266C460 300 387 296 387 330" marker-start="url(#ah)" marker-end="url(#ah)"/>
+      <path class="edge" d="M580 266C580 300 653 296 653 330" marker-start="url(#ah)" marker-end="url(#ah)"/>
+      <path class="edge" d="M680 266C680 300 919 292 919 330" marker-end="url(#ah)"/>
+    </g>
+    <text class="t-edge" x="352" y="128" text-anchor="end">simple question</text>
+    <text class="t-edge" x="742" y="240">you approve</text>
+    <rect class="n" style="--d:0s" x="390" y="10" width="260" height="40" rx="20"/>
+    <text class="t-title" x="520" y="36" text-anchor="middle">Drug repurposing problem</text>
+    <rect class="n" style="--d:1.6s" x="700" y="92" width="300" height="76" rx="4"/>
+    <text class="t-title" x="720" y="120">Planning agent</text>
+    <text class="t-sub" x="720" y="142">Drafts a plan and waits</text>
+    <text class="t-sub" x="720" y="159">for your approval</text>
+    <rect class="n" style="--d:3.2s" x="320" y="208" width="400" height="58" rx="4"/>
+    <text class="t-title" x="520" y="234" text-anchor="middle">Supervisor</text>
+    <text class="t-sub" x="520" y="254" text-anchor="middle">delegates and tracks the plan</text>
+    <rect class="n" style="--d:4.6s" x="1" y="330" width="240" height="164" rx="4"/>
+    <text class="t-title" x="21" y="360">Research agent</text>
+    <path class="rule" d="M21 374H221"/>
+    <text class="t-tool" x="21" y="404">Literature search</text>
+    <text class="t-tool" x="21" y="428">SOP retrieval</text>
+    <text class="t-tool" x="21" y="452">Knowledge graph</text>
+    <text class="t-tool" x="21" y="476">Chemical annotation</text>
+    <rect class="n" style="--d:4.6s" x="267" y="330" width="240" height="164" rx="4"/>
+    <text class="t-title" x="287" y="360">Prediction agent</text>
+    <path class="rule" d="M287 374H487"/>
+    <text class="t-tool" x="287" y="404">ADMET classifiers</text>
+    <text class="t-tool" x="287" y="428">Solubility, lipophilicity</text>
+    <text class="t-tool" x="287" y="452">Repurposed-drug panel</text>
+    <rect class="n" style="--d:4.6s" x="533" y="330" width="240" height="164" rx="4"/>
+    <text class="t-title" x="553" y="360">Data agent</text>
+    <path class="rule" d="M553 374H753"/>
+    <text class="t-tool" x="553" y="404">Python sandbox</text>
+    <text class="t-tool" x="553" y="428">File reader</text>
+    <text class="t-tool" x="553" y="452">SOP retrieval</text>
+    <rect class="n" style="--d:8.4s" x="799" y="330" width="240" height="164" rx="4"/>
+    <text class="t-title" x="819" y="360">Report agent</text>
+    <path class="rule" d="M819 374H1019"/>
+    <text class="t-tool" x="819" y="404">File reader</text>
+    <text class="t-tool" x="819" y="428">Python sandbox</text>
+    <g class="pulses">
+      <circle class="pulse" r="3.5" opacity="0"><animateMotion dur="10s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.0;0.14;1" path="M610 50C700 60 850 62 850 92"/><animate attributeName="opacity" dur="10s" repeatCount="indefinite" calcMode="discrete" values="0;1;0" keyTimes="0;0.0;0.14"/></circle>
+      <circle class="pulse" r="3.5" opacity="0"><animateMotion dur="10s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.14;0.28;1" path="M850 168C850 205 660 190 650 208"/><animate attributeName="opacity" dur="10s" repeatCount="indefinite" calcMode="discrete" values="0;1;0" keyTimes="0;0.14;0.28"/></circle>
+      <circle class="pulse" r="3.5" opacity="0"><animateMotion dur="10s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.28;0.42;1" path="M360 266C360 300 121 292 121 330"/><animate attributeName="opacity" dur="10s" repeatCount="indefinite" calcMode="discrete" values="0;1;0" keyTimes="0;0.28;0.42"/></circle>
+      <circle class="pulse" r="3.5" opacity="0"><animateMotion dur="10s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.28;0.42;1" path="M460 266C460 300 387 296 387 330"/><animate attributeName="opacity" dur="10s" repeatCount="indefinite" calcMode="discrete" values="0;1;0" keyTimes="0;0.28;0.42"/></circle>
+      <circle class="pulse" r="3.5" opacity="0"><animateMotion dur="10s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.28;0.42;1" path="M580 266C580 300 653 296 653 330"/><animate attributeName="opacity" dur="10s" repeatCount="indefinite" calcMode="discrete" values="0;1;0" keyTimes="0;0.28;0.42"/></circle>
+      <circle class="pulse" r="3.5" opacity="0"><animateMotion dur="10s" repeatCount="indefinite" calcMode="linear" keyPoints="1;1;0;0" keyTimes="0;0.52;0.66;1" path="M360 266C360 300 121 292 121 330"/><animate attributeName="opacity" dur="10s" repeatCount="indefinite" calcMode="discrete" values="0;1;0" keyTimes="0;0.52;0.66"/></circle>
+      <circle class="pulse" r="3.5" opacity="0"><animateMotion dur="10s" repeatCount="indefinite" calcMode="linear" keyPoints="1;1;0;0" keyTimes="0;0.52;0.66;1" path="M460 266C460 300 387 296 387 330"/><animate attributeName="opacity" dur="10s" repeatCount="indefinite" calcMode="discrete" values="0;1;0" keyTimes="0;0.52;0.66"/></circle>
+      <circle class="pulse" r="3.5" opacity="0"><animateMotion dur="10s" repeatCount="indefinite" calcMode="linear" keyPoints="1;1;0;0" keyTimes="0;0.52;0.66;1" path="M580 266C580 300 653 296 653 330"/><animate attributeName="opacity" dur="10s" repeatCount="indefinite" calcMode="discrete" values="0;1;0" keyTimes="0;0.52;0.66"/></circle>
+      <circle class="pulse" r="3.5" opacity="0"><animateMotion dur="10s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.74;0.88;1" path="M680 266C680 300 919 292 919 330"/><animate attributeName="opacity" dur="10s" repeatCount="indefinite" calcMode="discrete" values="0;1;0" keyTimes="0;0.74;0.88"/></circle>
+    </g>
+  </svg>
+  </div>
+  <div class="home-left">
+  <h1>RepurAgent - AI Scientist for Drug Repurposing</h1>
+  <p class="home-lede">Repuragent proposes a workflow, you approve it, and specialist agents run it.</p>
+  <section class="home-panel" aria-labelledby="home-panel-title">
+    <h2 id="home-panel-title">Workspace</h2>
+    <p class="sub">Runs locally. Conversations, uploads and results stay on this computer.</p>
+    <a class="btn btn-primary btn-block" href="/workspace">Open workspace</a>
+    <p class="more">New here? Read the <a href="/case-study">case studies</a> or the <a href="/documentation">documentation</a> first.</p>
+    <div class="home-partners">
+      <h3 id="partners-title">Collaborators</h3>
+      <div class="partners" aria-labelledby="partners-title">
+      <a href="https://www.uu.se/en/" target="_blank" rel="noopener noreferrer"><img src="/static/img/uu_logo.png" alt="Uppsala University"></a>
+      <a href="https://www.remedi4all.org/" target="_blank" rel="noopener noreferrer"><img src="/static/img/remedi4all_logo.png" alt="REMEDi4ALL"></a>
+      <a href="https://www.itmp.fraunhofer.de/en.html" target="_blank" rel="noopener noreferrer"><img src="/static/img/ITMP_logo.png" alt="Fraunhofer ITMP"></a>
+      <a href="https://ki.se/en" target="_blank" rel="noopener noreferrer"><img src="/static/img/KI_logo.png" alt="Karolinska Institutet"></a>
+      <a href="https://www.helsinki.fi/en/hilife-helsinki-institute-life-science/units/fimm" target="_blank" rel="noopener noreferrer"><img src="/static/img/FIMM_logo.png" alt="FIMM"></a>
+      <a href="https://eatris.eu/" target="_blank" rel="noopener noreferrer"><img src="/static/img/eatris_logo.png" alt="EATRIS"></a>
+      <a href="https://serve.scilifelab.se/" target="_blank" rel="noopener noreferrer"><img src="/static/img/serve_logo.png" alt="SciLifeLab Serve"></a>
+      <a href="https://www.cbcs.se" target="_blank" rel="noopener noreferrer"><img src="/static/img/CBCS_logo.png" alt="Chemical Biology Consortium Sweden"></a>
+      <a href="https://research-and-innovation.ec.europa.eu/funding/funding-opportunities/funding-programmes-and-open-calls/horizon-europe_en" target="_blank" rel="noopener noreferrer"><img src="/static/img/EU_logo.png" alt="European Union"></a>
+      </div>
+    </div>
+  </section>
+  </div>
+  </div>
+</main>
+<script src="/static/js/common.js"></script>
+</body>
+</html>

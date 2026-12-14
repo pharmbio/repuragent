@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workspace · Repuragent</title>
+<meta name="description" content="Repuragent runs on this machine: summary, detail trace and files.">
+<link rel="icon" href="/static/img/logo.png" type="image/png">
+<link rel="stylesheet" href="/static/css/app.css?v=6">
+</head>
+<body>
+<header class="site-nav">
+  <a class="brand" href="/home"><img src="/static/img/logo.png" alt=""><span>Repuragent</span></a>
+  <span class="nav-spacer"></span>
+  <button class="nav-toggle" id="nav-toggle" aria-expanded="false" aria-controls="nav-links">Menu</button>
+  <nav class="nav-links" id="nav-links" aria-label="Main">
+    <a href="/workspace" aria-current="page">WORKSPACE</a>
+    <a href="/case-study">CASE STUDY</a>
+    <a href="/documentation">DOCUMENTATION</a>
+    <a href="https://github.com/pharmbio/repuragent" target="_blank" rel="noopener noreferrer">GITHUB</a>
+  </nav>
+</header>
+<div class="workspace" id="workspace" data-sidebar="closed">
+  <aside class="sidebar" id="sidebar" aria-label="Runs">
+    <div class="sidebar-head">
+      <h2>Runs</h2>
+      <button class="btn btn-primary btn-block" id="new-task" type="button">New task</button>
+    </div>
+    <div class="thread-list" id="thread-list" role="list"></div>
+    <div class="sidebar-foot">
+      <label><input type="checkbox" id="learn" checked> <span>Use past conversations as prior when planning</span></label>
+      <button class="btn btn-sm" id="extract-learning" type="button" disabled>Remember this plan</button>
+    </div>
+    <div class="sidebar-resizer" id="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Resize the runs column" aria-valuemin="200" aria-valuemax="560" tabindex="0" title="Drag to resize, double-click to reset"></div>
+  </aside>
+
+  <section class="main" aria-label="Run">
+    <div class="main-head">
+      <button class="btn btn-sm btn-quiet" id="sidebar-toggle" type="button" style="display:none;margin:var(--space-3) 0">Runs</button>
+      <div class="main-title"><h1 id="run-title">New task</h1><div class="sub" id="run-sub"></div></div>
+      <div class="tabs" role="tablist" aria-label="Run views">
+        <button type="button" role="tab" id="tab-monitor" aria-selected="true" data-tab="monitor">Summary</button>
+        <button type="button" role="tab" id="tab-conversation" aria-selected="false" data-tab="conversation">Detail trace</button>
+        <button type="button" role="tab" id="tab-files" aria-selected="false" data-tab="files">Files<span class="count" id="files-count"></span></button>
+      </div>
+    </div>
+
+    <div class="approval" id="approval" hidden role="status">
+      <strong>Waiting for your approval</strong>
+      <p id="approval-text"></p>
+      <button class="btn btn-primary btn-sm" id="approve" type="button">Approve plan</button>
+      <button class="btn btn-sm" id="request-changes" type="button">Request changes</button>
+    </div>
+
+    <div class="panels">
+      <section class="panel" id="panel-monitor" role="tabpanel" aria-labelledby="tab-monitor"><div class="panel-inner" id="monitor"></div></section>
+      <section class="panel" id="panel-conversation" role="tabpanel" aria-labelledby="tab-conversation" hidden><div class="panel-inner" id="transcript"></div></section>
+      <section class="panel" id="panel-files" role="tabpanel" aria-labelledby="tab-files" hidden>
+        <div class="files-layout">
+          <div>
+            <div class="dropzone" id="dropzone">Drop data files here, or <button class="link-button" type="button" id="pick-files">choose files</button>. You can also attach files from the message box. Agents get the path of every upload with your next message.</div>
+            <div class="files-bar">
+              <input class="input" id="file-filter" type="search" placeholder="Filter by name" aria-label="Filter files">
+              <button class="btn btn-sm" id="clear-uploads" type="button">Clear uploads</button>
+            </div>
+            <div id="file-list"></div>
+          </div>
+          <div class="preview" id="preview"><div class="preview-body muted">Select a file to preview it.</div></div>
+        </div>
+      </section>
+    </div>
+
+    <form class="composer" id="composer">
+      <div class="attachments" id="attachments" hidden aria-label="Attached files"></div>
+      <div class="composer-inner">
+        <label class="sr-only" for="prompt">Message</label>
+        <textarea class="textarea" id="prompt" rows="2" placeholder="Describe the task, or answer the planner."></textarea>
+        <div class="actions">
+          <button class="btn" id="attach" type="button" title="Attach data files to this task">Attach files</button>
+          <input type="file" id="file-input" multiple hidden>
+          <button class="btn" id="stop" type="button" hidden>Stop</button>
+          <button class="btn btn-primary" id="send" type="submit">Send</button>
+        </div>
+      </div>
+      <div class="composer-note" id="composer-note">Enter sends, Shift+Enter adds a line. Drop or paste files here to attach them.</div>
+    </form>
+  </section>
+</div>
+<div class="toast" id="toast" hidden role="status"></div>
+<script src="/static/js/common.js?v=2"></script>
+<script src="/static/js/workspace.js?v=6"></script>
+</body>
+</html>

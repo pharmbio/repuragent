@@ -28,8 +28,12 @@ The full script for local version is available on [github.com/pharmbio/repuragen
    ```
 
 4. **Access the UI**  
-   Visit [http://localhost:7860](http://localhost:7860) and follow the
-   [Usage Guidelines](shared_usage.md) to start working with the agent.
+   Visit [http://localhost:7860](http://localhost:7860). The home page links to the
+   Workspace, where tasks run; there is no sign-in. Then follow the
+   [Usage Guidelines](shared_usage.md) to start working with the agent. The port is
+   published on `127.0.0.1` only: with no sign-in, anyone who can reach it can read
+   every conversation. To serve it under another host name, add that name to
+   `ALLOWED_HOSTS` in `.env` and put your own access control in front of it.
 
 
 5. **Stop/restart**  

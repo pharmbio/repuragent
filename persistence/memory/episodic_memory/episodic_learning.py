@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import chromadb
-from langchain.chat_models import init_chat_model
 from langchain_core.messages import HumanMessage, SystemMessage, convert_to_messages
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from pydantic import BaseModel, Field
@@ -19,9 +18,9 @@ from app.config import (
     EPISODE_EXTRACTION_MODEL,
     EPISODIC_MAX_EXAMPLES,
     MEMORY_DIR,
-    OPENAI_API_KEY,
     logger,
 )
+from backend.utils.openai_chat import build_chat_model
 from core.agents.context import render_transcript
 
 
@@ -132,11 +131,8 @@ class EpisodicLearningSystem:
         '''
 
         try:
-            self.llm = init_chat_model(
-                self.config["extraction_model"],
-                model_provider="openai",
-                api_key=OPENAI_API_KEY,
-            )
+            # Structured output, so it never streams (see `build_chat_model`).
+            self.llm = build_chat_model(self.config["extraction_model"], stream=False)
             self.extractor = self.llm.with_structured_output(EpisodeExtraction)
 
             logger.info("Episode extractor initialized: %s", self.config["extraction_model"])

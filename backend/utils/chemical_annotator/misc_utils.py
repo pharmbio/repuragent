@@ -20,7 +20,7 @@ from urllib.parse import quote
 import pandas as pd
 import pubchempy as pcp
 import requests
-from chembl_webresource_client.new_client import new_client
+from backend.utils.chembl_client import chembl_resource  # lazy: no network at import
 from tqdm import tqdm
 
 from .chembl_utils import chembl_assay_information
@@ -32,7 +32,7 @@ from .chembl_utils import surechembl_get_id
 from .pubchem_utils import pubchem_get_cid
 
 CACTUS_BASE = "https://cactus.nci.nih.gov/chemical/structure"
-molecule = new_client.molecule
+molecule = chembl_resource("molecule")
 
 # %%
 def _normalize_header(value) -> str:
@@ -336,7 +336,12 @@ def _normalize_merge_key(dataframe: pd.DataFrame, column_name: str) -> pd.DataFr
 
 
 def _merge_compound_row(row: dict, dataframe: pd.DataFrame) -> pd.DataFrame:
-    base_rows = pd.DataFrame([row] * len(dataframe)).reset_index(drop=True)
+    # An input column that shares a name with a ChEMBL column (a ranked table that
+    # already carries `molecule_chembl_id`, say) would leave the frame with two
+    # columns of one name, and the `pd.concat` over all compounds then dies with
+    # InvalidIndexError. The input's copy is kept, renamed, so nothing is lost.
+    renamed = {key: f"input_{key}" if key in dataframe.columns else key for key in row}
+    base_rows = pd.DataFrame([{renamed[key]: value for key, value in row.items()}] * len(dataframe)).reset_index(drop=True)
     return pd.concat([base_rows, dataframe.reset_index(drop=True)], axis=1)
 
 

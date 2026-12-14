@@ -3,8 +3,11 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+    # Published on this machine only: there is no sign-in, so anyone who can reach the
+    # port can read every conversation. Change to "7860:7860" only behind your own access
+    # control, and add the host name you serve it under to ALLOWED_HOSTS.
     ports:
-      - "7860:7860"
+      - "127.0.0.1:7860:7860"
     # keep generated files when resume app
     volumes:
       - ./persistence:/home/repuragent/app/persistence
@@ -13,7 +16,7 @@ services:
       - PYTHONPATH=/app
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:7860/"]
+      test: ["CMD", "curl", "-f", "http://localhost:7860/health"]
       interval: 30s
       timeout: 10s
       retries: 3

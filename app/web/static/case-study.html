@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Case studies · Repuragent</title>
+<meta name="description" content="Archived Repuragent runs with transcripts and files.">
+<link rel="icon" href="/static/img/logo.png" type="image/png">
+<link rel="stylesheet" href="/static/css/app.css?v=6">
+</head>
+<body>
+<header class="site-nav">
+  <a class="brand" href="/home"><img src="/static/img/logo.png" alt=""><span>Repuragent</span></a>
+  <span class="nav-spacer"></span>
+  <button class="nav-toggle" id="nav-toggle" aria-expanded="false" aria-controls="nav-links">Menu</button>
+  <nav class="nav-links" id="nav-links" aria-label="Main">
+    <a href="/workspace">WORKSPACE</a>
+    <a href="/case-study" aria-current="page">CASE STUDY</a>
+    <a href="/documentation">DOCUMENTATION</a>
+    <a href="https://github.com/pharmbio/repuragent" target="_blank" rel="noopener noreferrer">GITHUB</a>
+  </nav>
+</header>
+<section class="hero-band">
+  <h1>Three case studies</h1>
+  <p>These are archived runs of Repuragent on published disease problems. Each has the summary, full transcript (plan, tool calls, intermediate results, report), and the input/output artifacts.</p>
+</section>
+<main class="page">
+  <div class="cs-layout">
+    <div class="cs-list" id="cs-list" role="tablist" aria-label="Case studies"></div>
+    <div id="cs-detail" aria-live="polite"></div>
+  </div>
+</main>
+<script src="/static/js/common.js?v=2"></script>
+<script src="/static/js/case-study.js?v=5"></script>
+</body>
+</html>

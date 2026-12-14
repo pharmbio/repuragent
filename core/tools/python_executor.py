@@ -10,9 +10,14 @@ Three properties matter more than the sandbox itself:
   per-session lock, so two conversations never share a namespace and
   `reset_python_state` clears only the caller's session. It used to be one
   namespace for the whole process.
-* **Writes are scoped.** Every call is handed `output_root`,
-  `prepare_output_path`, `ensure_output_dir` and a sandboxed `open`, and a write
-  outside the conversation's output directory raises.
+* **Files are scoped, and the agent does not get to decide what scoped means.** A
+  conversation reads and writes its own outputs, reads its own uploads and a short
+  list of read-only folders, and nothing else. `backend/utils/scope_policy.py` makes
+  that decision from the resolved path. It is applied twice: before the code runs
+  (`scope_static`, which refuses a literal path outside the scope and reports every
+  problem at once) and while it runs (`scope_enforcer`, an audit hook that sees every
+  file, process and network operation whichever library makes it, so
+  `pd.read_csv`, `Path.read_text` and `plt.savefig` are judged exactly like `open`).
 * **Figures are not lost.** The server is headless, so `plt.show()` does nothing;
   a figure the run leaves unsaved is written into the output scope and its path
   reported back.
@@ -25,22 +30,21 @@ from __future__ import annotations
 
 import builtins
 import os
+import threading
 from pathlib import Path
 from typing import Any, Dict
 
 from langchain_core.tools import tool
 
 from app.config import (
-    DATA_ROOT,
     FIGURE_AUTOSAVE,
-    MEMORY_ROOT,
     PYTHON_EXEC_TIMEOUT_SECONDS,
     PYTHON_OUTPUT_MAX_CHARS,
+    PYTHON_SCOPE_ENFORCEMENT,
     PYTHON_SESSION_CACHE_SIZE,
-    REPO_ROOT,
-    RESULTS_ROOT,
+    logger,
 )
-from backend.utils import figure_capture
+from backend.utils import figure_capture, scope_native, scope_static
 from backend.utils.cancellation import ExecutionCancelled as ToolCancelled
 from backend.utils.cancellation import cancel_event
 from backend.utils.local_python_executor import (
@@ -50,28 +54,26 @@ from backend.utils.local_python_executor import (
     InterpreterError,
     local_python_executor,
     reset_executor_state,
+    set_attribute_wrapper,
     set_max_executor_sessions,
 )
-from backend.utils.output_paths import (
-    DEFAULT_CONVERSATION,
-    conversation_output_root,
-    describe_output_scope,
-    get_current_conversation_id,
-    resolve_output_folder,
-    task_file_path,
-)
-from backend.utils.storage_paths import thread_data_root
+from backend.utils.output_paths import get_current_conversation_id
+from backend.utils.scope_enforcer import mode_is_off, run_enforced
+from backend.utils.scope_policy import ScopeViolation, build_policy, make_enforcement
 
 set_max_executor_sessions(PYTHON_SESSION_CACHE_SIZE)
+set_attribute_wrapper(scope_native.wrap_attribute)
 if FIGURE_AUTOSAVE:
     figure_capture.install()
 
 
-# Deliberately absent: the application's own packages (`app`, `backend`, `core`),
-# which would expose the interpreter internals and the credentials `app.config`
-# loads, and the host-access modules `os` and `sys`. Paths go through `pathlib`
-# and the injected `prepare_output_path` / `output_root_path`. A module re-exported
-# by an allowed one (`pathlib.os`) is stripped by `get_safe_module` for the same reason.
+# Deliberately absent: the repository's own packages (`app`, `backend`, `core`,
+# which expose the interpreter internals and the credentials loaded in
+# `app.config`), host access (`os`, `sys`, `dotenv`), live-frame introspection
+# (`inspect`) and `pickle`, whose `loads` runs arbitrary code from a file the agent
+# could have written. Knowledge-graph pickles are read by the KG tools through
+# `safe_pickle`. Paths are handled with `pathlib` and the injected helpers. A module
+# re-exported by an allowed one (`pathlib.os`) is stripped by `get_safe_module`.
 DEFAULT_AUTHORIZED_IMPORTS = [
     "pandas",
     "numpy",
@@ -88,7 +90,6 @@ DEFAULT_AUTHORIZED_IMPORTS = [
     "pubchempy",
     "Bio",
     "asyncio",
-    "dotenv",
     "fuzzywuzzy",
     "httpx",
     "json",
@@ -98,21 +99,22 @@ DEFAULT_AUTHORIZED_IMPORTS = [
     "requests",
     "sqlalchemy",
     "textwrap",
-    "pickle",
-    "inspect",
 ]
 AUTHORIZED_IMPORTS = sorted(set(BASE_BUILTIN_MODULES) | set(DEFAULT_AUTHORIZED_IMPORTS))
 
 
-def _session_key() -> str:
-    '''Interpreter identity: one namespace per conversation.
+def _session_key():
+    '''Interpreter identity: one namespace per conversation, refusing to guess.
+
+    The scope used to fall back to a shared `default-thread` when it was missing, so a
+    lost context quietly became a bucket every such call shared.
 
     Returns:
     ----------
-    key (str): the conversation id, so no two conversations share an interpreter.
+    key (str): the conversation id, or None when no conversation is bound.
     '''
 
-    return get_current_conversation_id() or DEFAULT_CONVERSATION
+    return get_current_conversation_id() or None
 
 
 def _measure(value, budget: int) -> int:
@@ -279,43 +281,83 @@ def _bound_output(result):
     )
 
 
-def _is_relative_to(path: Path, root: Path) -> bool:
-    try:
-        path.resolve().relative_to(root.resolve())
-    except ValueError:
-        return False
-    return True
+_warm_lock = threading.Lock()
+_warmed = False
+
+# Heavy libraries load native code and read their own data the first time they are imported. Doing
+# that here, outside the scope check, means the check never has to allow a library to go looking for
+# itself, and the first call of a conversation is not the slow one.
+_WARM_UP_MODULES = (
+    "numpy",
+    "pandas",
+    "scipy",
+    "sklearn",
+    "matplotlib.pyplot",
+    "seaborn",
+    "networkx",
+    "openpyxl",
+    "requests",
+    "httpx",
+    "rdkit.Chem",
+    "Bio",
+    "plotly.graph_objects",
+)
 
 
-def _is_managed_persistence_path(path: Path) -> bool:
-    return any(_is_relative_to(path, root) for root in (DATA_ROOT, RESULTS_ROOT, MEMORY_ROOT))
+def _warm_up():
+    '''Import the authorised libraries once per process, before any call is checked.'''
+
+    global _warmed
+    if _warmed:
+        return
+    with _warm_lock:
+        if _warmed:
+            return
+        for name in _WARM_UP_MODULES:
+            try:
+                __import__(name)
+            except Exception as exc:  # noqa: BLE001 - an optional library may be absent
+                logger.info("python_executor warm-up skipped %s: %s", name, type(exc).__name__)
+        scope_native.install_pandas_guards()
+        try:
+            import threadpoolctl
+
+            threadpoolctl.threadpool_info()
+            from sklearn.utils.fixes import _get_threadpool_controller
+
+            _get_threadpool_controller()
+        except Exception:  # noqa: BLE001 - best effort
+            pass
+        _warmed = True
 
 
 def _mode_requires_write(mode: str) -> bool:
     return any(flag in mode for flag in ("w", "a", "x", "+"))
 
 
-def _build_execution_context() -> Dict[str, Any]:
+def _build_execution_context(policy) -> Dict[str, Any]:
     '''Values injected into the interpreter namespace on every call.
+
+    Parameters:
+    ---------
+    policy (ScopePolicy): this conversation's policy, which every helper below defers to.
 
     Returns:
     ----------
-    context (dict): `output_root`, `prepare_output_path`, `ensure_output_dir` and the sandboxed `open`, bound to this conversation's scope.
+    context (dict): `output_root`, `upload_root`, `prepare_output_path`, `input_path`, `ensure_output_dir` and the sandboxed `open`, bound to this conversation's scope.
     '''
 
-    conversation_id = get_current_conversation_id() or DEFAULT_CONVERSATION
-    repo_root = REPO_ROOT.resolve()
-    output_root = conversation_output_root(conversation_id).resolve()
-    data_root = thread_data_root(conversation_id, create=False).resolve()
+    output_root = Path(policy.output_root)
+    upload_root = Path(policy.upload_root)
 
     def ensure_output_dir(subfolder: str = "") -> str:
-        return str(resolve_output_folder(subfolder or None, conversation_id=conversation_id))
+        return policy.output_dir(subfolder)
 
     def prepare_output_path(filename: str, subfolder: str = "") -> str:
-        folder = resolve_output_folder(subfolder or None, conversation_id=conversation_id)
-        return str(
-            task_file_path(filename, output_folder=folder, conversation_id=conversation_id)
-        )
+        return policy.output_file(filename, subfolder)
+
+    def input_path(name: str) -> str:
+        return policy.input_file(name)
 
     def scoped_open(
         file,
@@ -327,15 +369,15 @@ def _build_execution_context() -> Dict[str, Any]:
         closefd: bool = True,
         opener=None,
     ):
-        '''`open`, restricted to the repository and this conversation's files.
+        '''`open`, restricted to this conversation's files.
 
-        Reads resolve against the repo, then the conversation's uploads, then its
-        outputs — so `open("candidates.csv")` finds the upload the user just made
+        Reads resolve a bare name against the conversation's uploads, then its
+        outputs, so `open("candidates.csv")` finds the upload the user just made
         without an absolute path. Writes may only land in the output scope.
 
         Parameters:
         ---------
-        file (str or Path): path to open, resolved against the repository, this conversation's uploads, then its outputs.
+        file (str or Path): path to open, resolved against this conversation's uploads, then its outputs.
         mode (str): as builtin `open`; any write mode is confined to the output scope.
         buffering (int): as builtin `open`.
         encoding (str): as builtin `open`.
@@ -346,7 +388,7 @@ def _build_execution_context() -> Dict[str, Any]:
 
         Returns:
         ----------
-        handle (file object): the opened file, or a `PermissionError` when the path escapes the scope.
+        handle (file object): the opened file, or a `ScopeViolation` when the path is outside the scope.
         '''
 
         if not isinstance(mode, str) or not mode:
@@ -354,36 +396,21 @@ def _build_execution_context() -> Dict[str, Any]:
         if opener is not None:
             raise ValueError("Custom file openers are not supported in python_executor.")
 
-        candidate = Path(os.fspath(file)).expanduser()
+        text = os.fspath(file)
+        candidate = Path(text)
         writing = _mode_requires_write(mode)
 
         if candidate.is_absolute():
-            resolved = candidate.resolve()
+            target = candidate
         elif writing:
-            resolved = (output_root / candidate).resolve()
+            target = output_root / candidate
         else:
-            options = [
-                (repo_root / candidate).resolve(),
-                (data_root / candidate).resolve(),
-                (output_root / candidate).resolve(),
-            ]
-            resolved = next((option for option in options if option.exists()), options[-1])
+            found = policy.find_input(text)
+            target = Path(found) if found else output_root / candidate
 
+        resolved = policy.require(target, "write" if writing else "read", event="open")
         if writing:
-            if not _is_relative_to(resolved, output_root):
-                raise ValueError(f"Write access is limited to the output scope: {output_root}")
-            resolved.parent.mkdir(parents=True, exist_ok=True)
-        else:
-            allowed = (
-                _is_relative_to(resolved, data_root)
-                or _is_relative_to(resolved, output_root)
-                or (not _is_managed_persistence_path(resolved) and _is_relative_to(resolved, repo_root))
-            )
-            if not allowed:
-                raise ValueError(
-                    "Read access is limited to the repository and this conversation's "
-                    f"files: {repo_root}, {data_root}, {output_root}"
-                )
+            Path(resolved).parent.mkdir(parents=True, exist_ok=True)
 
         return builtins.open(
             resolved,
@@ -396,15 +423,46 @@ def _build_execution_context() -> Dict[str, Any]:
         )
 
     return {
-        "conversation_id": conversation_id,
+        "conversation_id": policy.conversation_id,
         "output_root": str(output_root),
         "output_root_path": output_root,
-        "output_scope": describe_output_scope(conversation_id=conversation_id),
+        "upload_root": str(upload_root),
+        "output_scope": policy.describe(),
         "ensure_output_dir": ensure_output_dir,
         "prepare_output_path": prepare_output_path,
+        "input_path": input_path,
         "open": scoped_open,
         "Path": Path,
     }
+
+
+def _refusal(code, policy, problems, ran, recovery):
+    '''Build the tool result for a call the scope check refused.
+
+    Parameters:
+    ---------
+    code (str): what the agent submitted.
+    policy (ScopePolicy): the conversation's policy.
+    problems (list): one line per refusal.
+    ran (boolean): True when the code started before the refusal.
+    recovery (str): what to do next.
+
+    Returns:
+    ----------
+    result (dict): `ok: false` with the error type, each problem, what is allowed and a recovery hint.
+    '''
+
+    heading = "Stopped part-way: " if ran else "Not run: "
+    result = {
+        "ok": False,
+        "error_type": "ScopeViolation",
+        "error": heading + " ".join(problems),
+        "problems": problems,
+        "allowed": policy.describe(),
+        "input_code": code,
+        "recovery": recovery,
+    }
+    return result
 
 
 @tool
@@ -414,11 +472,20 @@ def python_executor(code: str):
     Variables, imports and functions persist across calls within this conversation,
     so build up state in small, inspectable steps rather than one large script.
 
-    Every call is given, already scoped to this conversation:
-    `output_root`, `output_root_path`, `output_scope`, `conversation_id`,
-    `prepare_output_path(filename, subfolder="")`,
-    `ensure_output_dir(subfolder="")`, and an `open` that can only write inside the
-    output scope. Use those helpers for any file you produce.
+    You may read your uploads and your outputs, and write only to your outputs.
+    Anything else is refused, and the refusal says what to use instead. Every call is
+    given, already scoped to this conversation: `output_root`, `upload_root`,
+    `output_root_path`, `output_scope`, `conversation_id`,
+    `prepare_output_path(filename, subfolder="")`, `input_path(name)`,
+    `ensure_output_dir(subfolder="")`, and an `open` for your files.
+
+    Build every path with the helpers: `input_path("candidates.csv")` finds a file you
+    uploaded or produced and returns its full path; `prepare_output_path("ranked.csv")`
+    returns the full path to write to. Pass that string to `pd.read_csv`, `df.to_csv`,
+    `plt.savefig` and so on. A bare name like `"ranked.csv"` handed straight to pandas
+    is refused, because it would resolve against the server rather than your files.
+    Pickle, subprocesses, environment changes and connections to private addresses are
+    not available.
 
     Matplotlib figures you do not save yourself are saved into the output scope and
     their paths reported back — this server is headless, so `plt.show()` displays
@@ -442,7 +509,42 @@ def python_executor(code: str):
     '''
 
     session_key = _session_key()
-    context = _build_execution_context()
+    if session_key is None:
+        return {
+            "ok": False,
+            "error_type": "NoScope",
+            "error": "python_executor was called without a conversation, so there is no scope to run it in.",
+            "input_code": code,
+        }
+    conversation_id = session_key
+    policy = build_policy(conversation_id)
+    enforcement = make_enforcement(policy)
+
+    # Before running
+    if PYTHON_SCOPE_ENFORCEMENT != "off":
+        findings = scope_static.check_code(code, policy)
+        if findings and PYTHON_SCOPE_ENFORCEMENT == "enforce":
+            logger.warning("scope refused before running (conversation=%s)", conversation_id)
+            problems = [
+                f"line {item.line}: {item.problem}." + (f" {item.fix}" if item.fix else "")
+                for item in findings
+            ]
+            return _refusal(
+                code,
+                policy,
+                problems,
+                ran=False,
+                recovery=(
+                    "Nothing was executed. Rewrite the code so every file path comes from "
+                    "input_path(...) or prepare_output_path(...), then run it again."
+                ),
+            )
+        if findings:
+            logger.warning("scope would refuse: %s", scope_static.format_findings(findings))
+
+    _warm_up()
+    context = _build_execution_context(policy)
+    guard = None if mode_is_off(PYTHON_SCOPE_ENFORCEMENT) else (lambda work: run_enforced(enforcement, work))
     before_figures = figure_capture.snapshot_open_figures() if FIGURE_AUTOSAVE else ()
 
     try:
@@ -453,6 +555,7 @@ def python_executor(code: str):
             session_key=session_key,
             timeout=PYTHON_EXEC_TIMEOUT_SECONDS or None,
             cancel_event=cancel_event(),
+            run_guard=guard,
         )
     except ExecutionCancelled:
         figure_capture.forget_session(session_key)
@@ -474,6 +577,19 @@ def python_executor(code: str):
             ),
         }
     except InterpreterError as exc:
+        if enforcement.violations or "ScopeViolation" in str(exc):
+            problems = [str(item) for item in enforcement.violations] or [str(exc)]
+            return _refusal(
+                code,
+                policy,
+                problems,
+                ran=True,
+                recovery=(
+                    "The blocked operation did not happen, and the call stopped there; "
+                    "variables assigned before it may exist. Rewrite it using "
+                    "input_path(...) and prepare_output_path(...) for every file."
+                ),
+            )
         return {
             "ok": False,
             "error_type": "InterpreterError",
@@ -498,6 +614,13 @@ def python_executor(code: str):
             )
             result = (result if isinstance(result, str) else str(result or "")) + note
 
+    if enforcement.violations:
+        listing = "\n".join(f"- {item}" for item in enforcement.violations)
+        result = (result if isinstance(result, str) else str(result or "")) + (
+            "\n\n[scope] The call finished, but these operations were blocked and did not "
+            f"happen:\n{listing}"
+        )
+
     return _bound_output(result)
 
 
@@ -515,6 +638,8 @@ def reset_python_state():
     '''
 
     session_key = _session_key()
+    if session_key is None:
+        return "No conversation is active, so there is no Python session to reset."
     reset_executor_state(session_key)
     figure_capture.forget_session(session_key)
     return "Python session reset. All previously defined variables and functions are gone."

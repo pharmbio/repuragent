@@ -17,15 +17,14 @@ from io import StringIO
 
 import pandas as pd
 import requests
-from chembl_webresource_client.new_client import new_client
-from chembl_webresource_client.utils import utils
+from backend.utils.chembl_client import chembl_resource, new_client, utils  # lazy: no network at import
 from tqdm import tqdm
 
-molecule = new_client.molecule
-activity = new_client.activity
-ASSAY_CLIENT = new_client.assay
-DOCUMENT_CLIENT = new_client.document
-TARGET_CLIENT = new_client.target
+molecule = chembl_resource("molecule")
+activity = chembl_resource("activity")
+ASSAY_CLIENT = chembl_resource("assay")
+DOCUMENT_CLIENT = chembl_resource("document")
+TARGET_CLIENT = chembl_resource("target")
 
 
 def _df_to_cached_json(dataframe: pd.DataFrame) -> str:

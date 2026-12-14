@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Documentation · Repuragent</title>
+<meta name="description" content="How Repuragent works, how to ask it for things, and where the code and documentation live.">
+<link rel="icon" href="/static/img/logo.png" type="image/png">
+<link rel="stylesheet" href="/static/css/app.css?v=4">
+</head>
+<body>
+<header class="site-nav">
+  <a class="brand" href="/home"><img src="/static/img/logo.png" alt=""><span>Repuragent</span></a>
+  <span class="nav-spacer"></span>
+  <button class="nav-toggle" id="nav-toggle" aria-expanded="false" aria-controls="nav-links">Menu</button>
+  <nav class="nav-links" id="nav-links" aria-label="Main">
+    <a href="/workspace">WORKSPACE</a>
+    <a href="/case-study">CASE STUDY</a>
+    <a href="/documentation" aria-current="page">DOCUMENTATION</a>
+    <a href="https://github.com/pharmbio/repuragent" target="_blank" rel="noopener noreferrer">GITHUB</a>
+  </nav>
+</header>
+<section class="hero-band">
+  <h1>How Repuragent works and how to get good results from it.</h1>
+  <p>Start with the quick start, then the problem it addresses, the agents, the tools each agent uses, the memory and how this copy runs.</p>
+</section>
+<main class="page">
+  <div class="doc-layout">
+    <nav class="toc" aria-label="On this page">
+      <a href="#start">Quick start</a>
+      <a href="#problem">Drug repurposing problem</a>
+      <a href="#agents">Agent system</a>
+      <a href="#tools">Tools</a>
+      <a href="#memory">Memory</a>
+      <a href="#local">Running locally</a>
+      <a href="#guide">Using it well</a>
+      <a href="#contact">Contact</a>
+    </nav>
+    <article class="doc">
+      <h2 id="start">Quick start: your first task</h2>
+      <ol class="steps">
+        <li><div><b>Open the workspace and choose New task.</b> Each task is its own conversation with its own files. Your runs are listed on the left.</div></li>
+        <li><div><b>Describe what you want to know.</b> Upload tables first if the task uses your own data (Files tab). Then send the request.</div></li>
+        <li><div><b>Read the plan.</b> For a multi-step question the planning agent replies with a numbered breakdown and which agent does each step. Nothing runs yet.</div></li>
+        <li><div><b>Approve, or ask for changes.</b> Once you approve, the Summary tab shows the plan as a checklist and updates as each step finishes.</div></li>
+        <li><div><b>Read the report.</b> It is in the Detail trace tab, under the headings Answer, Evidence and Open issues. Every file the run made is in the Files tab.</div></li>
+      </ol>
+
+      <h2 id="problem">The drug repurposing problem</h2>
+      <p>Drug repurposing offers an efficient strategy to accelerate therapeutic discovery by identifying new indications for existing drugs. However, the process remains hindered by the heterogeneity of biological and chemical data and by the difficulty of forming early, evidence-based hypotheses about candidate drugs, targets, and clinical endpoints. We introduce Repuragent (Drug Repurposing Agentic System), a proof-of-concept multi-agent framework designed to autonomously plan, execute, and refine data-driven repurposing workflows under human-in-the-loop supervision. The system integrates autonomous research, data extraction, knowledge graph (KG) construction, and analytical reasoning with an adaptive long-term memory mechanism that improves the system over time.</p>
+
+      <h2 id="agents">The agent system</h2>
+      <table>
+        <thead><tr><th>Agent</th><th>Role</th></tr></thead>
+        <tbody>
+          <tr><td>Planning</td><td>Breaks the request into steps, using SOPs, literature and precedent from earlier successful runs.</td></tr>
+          <tr><td>Supervisor</td><td>Writes a brief for each step, delegates it, checks what comes back and records progress in <code>plan.md</code>.</td></tr>
+          <tr><td>Research</td><td>Literature search, SOP retrieval, disease identifier lookup, and knowledge graphs from OpenTargets, ChEMBL, UniProt, Reactome and KEGG.</td></tr>
+          <tr><td>Prediction</td><td>Pre-trained CPSign ADMET models: CYP inhibition, hERG, Ames, P-gp, PAMPA, BBB, solubility and lipophilicity.</td></tr>
+          <tr><td>Data</td><td>Inspects uploads, merges tables, scores and ranks candidates, runs statistics and draws figures.</td></tr>
+          <tr><td>Report</td><td>Writes the final answer and ties each claim to the evidence the run produced.</td></tr>
+        </tbody>
+      </table>
+      <figure>
+        <img src="/static/img/agent_architecture.png" alt="Diagram of the planning, supervisor, specialist and report agents" width="520">
+        <figcaption>Architecture of the agent system.</figcaption>
+      </figure>
+
+      <h2 id="tools">Tools in the system</h2>
+      <h3>Planning agent</h3>
+      <table>
+        <thead><tr><th>Tool</th><th>What it does</th><th>Original resource</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">literature_search_litsense</td><td>Ranked PubMed passages for a quick check that something has been reported.</td><td><a href="https://www.ncbi.nlm.nih.gov/research/litsense2/" target="_blank" rel="noopener noreferrer">NCBI LitSense 2</a></td></tr>
+          <tr><td class="mono">protocol_search_sop</td><td>Search of the REMEDi4ALL standard operating procedures (exact-phrase and meaning-based).</td><td><a href="https://www.remedi4all.org/" target="_blank" rel="noopener noreferrer">REMEDi4ALL SOPs</a></td></tr>
+          <tr><td class="mono">read_files</td><td>Bounded reads of uploads and generated files.</td><td>Built in</td></tr>
+        </tbody>
+      </table>
+      <h3>Research agent</h3>
+      <table>
+        <thead><tr><th>Tool</th><th>What it does</th><th>Original resource</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">literature_search_litsense</td><td>Same literature search as the planner.</td><td><a href="https://www.ncbi.nlm.nih.gov/research/litsense2/" target="_blank" rel="noopener noreferrer">NCBI LitSense 2</a></td></tr>
+          <tr><td class="mono">protocol_search_sop</td><td>SOP retrieval.</td><td><a href="https://www.remedi4all.org/" target="_blank" rel="noopener noreferrer">REMEDi4ALL SOPs</a></td></tr>
+          <tr><td class="mono">search_disease_id</td><td>Resolves a disease name to an ontology identifier.</td><td><a href="https://platform.opentargets.org/" target="_blank" rel="noopener noreferrer">Open Targets</a></td></tr>
+          <tr><td class="mono">create_knowledge_graph</td><td>Builds a disease knowledge graph and saves it for the later extract steps.</td><td><a href="https://platform.opentargets.org/" target="_blank" rel="noopener noreferrer">Open Targets</a>, <a href="https://www.ebi.ac.uk/chembl/" target="_blank" rel="noopener noreferrer">ChEMBL</a>, <a href="https://www.uniprot.org/" target="_blank" rel="noopener noreferrer">UniProt</a>, <a href="https://reactome.org/" target="_blank" rel="noopener noreferrer">Reactome</a>, <a href="https://www.genome.jp/kegg/" target="_blank" rel="noopener noreferrer">KEGG</a></td></tr>
+          <tr><td class="mono">extract_drugs_from_kg · extract_proteins_from_kg · extract_pathways_from_kg · extract_mechanism_of_actions_from_kg</td><td>Pull drugs, targets, pathways or mechanisms of action out of the saved graph.</td><td><a href="https://platform.opentargets.org/" target="_blank" rel="noopener noreferrer">Open Targets</a>, <a href="https://www.ebi.ac.uk/chembl/" target="_blank" rel="noopener noreferrer">ChEMBL</a>, <a href="https://reactome.org/" target="_blank" rel="noopener noreferrer">Reactome</a>, <a href="https://www.uniprot.org/" target="_blank" rel="noopener noreferrer">UniProt</a></td></tr>
+          <tr><td class="mono">getDrugsforProteins · getDrugsforPathways · getDrugsforMechanisms</td><td>Find drugs that act on a chosen target, pathway or mechanism.</td><td><a href="https://platform.opentargets.org/" target="_blank" rel="noopener noreferrer">Open Targets</a>, <a href="https://www.ebi.ac.uk/chembl/" target="_blank" rel="noopener noreferrer">ChEMBL</a></td></tr>
+          <tr><td class="mono">annotate_chemicals</td><td>Adds properties, assays, targets and mechanisms to a compound table.</td><td><a href="https://www.ebi.ac.uk/chembl/" target="_blank" rel="noopener noreferrer">ChEMBL</a></td></tr>
+          <tr><td class="mono">python_executor · reset_python_state · read_files</td><td>Analysis in a sandboxed Python session, and bounded file reads.</td><td>Built in</td></tr>
+        </tbody>
+      </table>
+      <h3>Prediction agent</h3>
+      <table>
+        <thead><tr><th>Tool</th><th>What it does</th><th>Original resource</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">CYP3A4 · CYP2C19 · CYP2D6 · CYP1A2 · CYP2C9 classifiers</td><td>Cytochrome P450 inhibition.</td><td><a href="https://arosbio.github.io/" target="_blank" rel="noopener noreferrer">CPSign</a></td></tr>
+          <tr><td class="mono">hERG_classifier · AMES_classifier</td><td>Cardiac channel liability and mutagenicity.</td><td><a href="https://arosbio.github.io/" target="_blank" rel="noopener noreferrer">CPSign</a></td></tr>
+          <tr><td class="mono">PGP_classifier · PAMPA_classifier · BBB_classifier</td><td>P-glycoprotein, passive permeability and blood-brain barrier.</td><td><a href="https://arosbio.github.io/" target="_blank" rel="noopener noreferrer">CPSign</a></td></tr>
+          <tr><td class="mono">Solubility_regressor · Lipophilicity_regressor</td><td>Point estimate with a prediction interval.</td><td><a href="https://arosbio.github.io/" target="_blank" rel="noopener noreferrer">CPSign</a></td></tr>
+          <tr><td class="mono">predict_repurposedrugs</td><td>New-indication predictions for a drug, from an external service.</td><td><a href="https://repurposedrugs.aittokallio.group/" target="_blank" rel="noopener noreferrer">RepurposeDrugs</a>, with names resolved by <a href="https://pubchem.ncbi.nlm.nih.gov/" target="_blank" rel="noopener noreferrer">PubChem</a></td></tr>
+        </tbody>
+      </table>
+      <h3>Data agent</h3>
+      <table>
+        <thead><tr><th>Tool</th><th>What it does</th><th>Original resource</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">python_executor · reset_python_state</td><td>Merge, score and rank tables, run statistics and draw figures in a scoped sandbox.</td><td>Interpreter adapted from <a href="https://github.com/huggingface/smolagents" target="_blank" rel="noopener noreferrer">smolagents</a></td></tr>
+          <tr><td class="mono">read_files</td><td>Bounded reads, with a preview for very large tables.</td><td>Built in</td></tr>
+          <tr><td class="mono">protocol_search_sop</td><td>SOP retrieval.</td><td><a href="https://www.remedi4all.org/" target="_blank" rel="noopener noreferrer">REMEDi4ALL SOPs</a></td></tr>
+        </tbody>
+      </table>
+      <h3>Supervisor</h3>
+      <table>
+        <thead><tr><th>Tool</th><th>What it does</th><th>Original resource</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">transfer_to_research_agent · transfer_to_prediction_agent · transfer_to_data_agent</td><td>Hand a step to a specialist with a written brief: objective, inputs, artifacts, constraints and expected output.</td><td>Built in</td></tr>
+          <tr><td class="mono">plan_status</td><td>Reads the plan and its progress from <code>plan.md</code>.</td><td>Built in</td></tr>
+          <tr><td class="mono">plan_update</td><td>Records a step as in progress, completed, blocked or skipped, with a note.</td><td>Built in</td></tr>
+        </tbody>
+      </table>
+      <h3>Report agent</h3>
+      <table>
+        <thead><tr><th>Tool</th><th>What it does</th><th>Original resource</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">read_files</td><td>Bounded reads of the files the run produced, so each claim can be checked against them.</td><td>Built in</td></tr>
+          <tr><td class="mono">python_executor</td><td>Checks numbers in a sandboxed Python session before the report cites them.</td><td>Interpreter adapted from <a href="https://github.com/huggingface/smolagents" target="_blank" rel="noopener noreferrer">smolagents</a></td></tr>
+        </tbody>
+      </table>
+
+      <h2 id="memory">Memory</h2>
+      <p>Repuragent keeps three kinds of memory, with different lifetimes and different owners.</p>
+      <table>
+        <thead><tr><th>Memory</th><th>Holds</th><th>Lives</th><th>Stored in</th></tr></thead>
+        <tbody>
+          <tr><td>Working</td><td>What an agent sees on one model call: the agent state, plus a context assembled fresh each time.</td><td>One model call</td><td>Graph state and the conversation’s output folder</td></tr>
+          <tr><td>Short-term</td><td>The conversation: every message, the plan, the compressed summary and the rendered timeline.</td><td>One conversation, until deleted</td><td>SQLite checkpoints and the conversation’s files</td></tr>
+          <tr><td>Long-term (episodic)</td><td>How earlier tasks were planned and what was learned.</td><td>Across conversations</td><td>A vector store (ChromaDB)</td></tr>
+        </tbody>
+      </table>
+
+      <h3>Working memory: agent state and context management</h3>
+      <p>The full transcript is never handed to a model as it is. Before every call, a context step rebuilds the message list for that agent. It starts with a <b>pinned block</b> that compression can never remove: the output folder, the original request, a pointer to <code>plan.md</code> with a progress line, any conditions you attached when approving, and a ledger of the files produced so far (read from disk, not from a list the model maintains). Then come a compressed summary of older turns, the last three completed exchanges word for word, and the current turn, where long tool results are shortened but never dropped.</p>
+      <p>Each role sees a different slice. A specialist gets only the brief the supervisor wrote and its own work. The supervisor gets the conversation, with each specialist’s tool traffic replaced by its reported result. The planner and report agents get the compressed view. The planner also receives episodic precedent here.</p>
+      <pre class="mermaid">
+flowchart LR
+  A["<b>Agent state</b><br/>messages, plan pointer,<br/>progress, approval conditions"]
+  B["<b>Conversation folder</b><br/>plan.md and generated files"]
+  E[("<b>Episodic memory</b><br/>planner only")]
+  C["<b>Context step, before every model call</b><br/>1. Pinned block: scope, goal, plan, conditions, file ledger<br/>2. Compressed summary of older turns<br/>3. Last 3 exchanges, verbatim<br/>4. Live turn, long tool results shortened"]
+  P["<b>Planner, report agents</b><br/>compressed view"]
+  S["<b>Supervisor</b><br/>specialist work collapsed<br/>to reported results"]
+  X["<b>Specialists</b><br/>own brief and own work only"]
+  A --> C
+  B --> C
+  E --> C
+  C --> P
+  C --> S
+  C --> X
+      </pre>
+
+      <h3>Short-term memory: the conversation</h3>
+      <p>Short-term memory uses the standard LangGraph checkpointer, with a SQLite file under <code>persistence/</code> as the backend. Everything in a conversation is stored against its conversation id, and after each step the graph writes a checkpoint, so a conversation survives a restart, and a plan can wait at its approval gate for as long as you need. The same step that ends a turn also refreshes the compressed summary and its structured notes (decisions, open questions, outputs), which are stored in the transcript and carried into later turns. The rendered timeline is saved separately, so reopening a conversation restores exactly what you saw. Uploads and generated files sit in folders scoped to the conversation, and are kept until you delete the conversation.</p>
+
+      <h3>Long-term memory: episodic learning and retrieval</h3>
+      <p>Episodic memory stores how a task was planned so the planner can start a similar task from precedent. <b>Learning is manual.</b> When a run went well, choose <i>Remember this plan</i>. A model reads the conversation and decides whether it holds a genuine multi-step plan that was approved and executed. If not, it records nothing, rather than inventing a plan. If so, it writes one episode: the task, the first breakdown, the final breakdown after your revisions, and the lessons. Re-learning the same conversation replaces its episode rather than adding a duplicate.</p>
+      <pre class="mermaid">
+flowchart LR
+  L1["Finished conversation"] --> L2["Model reads the transcript"]
+  L2 --> L3{"Genuine executed<br/>multi-step plan?"}
+  L3 -- no --> L4["Nothing stored"]
+  L3 -- yes --> L5["Episode: task, first plan,<br/>final plan, lessons"]
+  L5 --> VS[("ChromaDB<br/>task_episodes")]
+      </pre>
+      <p><b>Retrieval is automatic.</b> When you send a new request, the planner searches the store with it and receives the two most similar episodes, labelled as precedent and not as fact. The checkbox <i>Use past conversations as prior when planning</i> turns this off for a message. Results are cached for five minutes, and saving a new episode clears the cache so the next plan can use it. Only the planner reads episodic memory.</p>
+      <pre class="mermaid">
+flowchart LR
+  R1["New request"] --> R2["Similarity search"]
+  VS[("ChromaDB<br/>task_episodes")] --> R2
+  R2 --> R3["Top 2 episodes<br/>as precedent"]
+  R3 --> R4["Planner context"]
+  R4 --> R5["Planning agent<br/>proposes a plan"]
+      </pre>
+
+      <p>Separate from memory, the planner, research and data agents can also search a prebuilt index of the REMEDi4ALL standard operating procedures. It is a reference library, the same for everyone, and nothing a conversation does changes it.</p>
+
+      <h2 id="local">Local version</h2>
+      <p>This copy runs on your own machine for one person. There are no accounts and no sign-in: conversations, uploads and results stay in the <code>persistence/</code> folder of the installation, which suits confidential compounds or unpublished data. What does leave it is what the agents send to the OpenAI API and the queries the tools make to public databases.</p>
+      <p>Start it with <code>python main.py</code> (or <code>docker compose up</code>) and open <code>http://127.0.0.1:7860</code>. Only <code>OPENAI_API_KEY</code> has to be set in <code>.env</code>. The server listens on this machine only, because anyone who can reach it can read every conversation; see <code>SERVER_HOST</code> and <code>ALLOWED_HOSTS</code> in <code>.env.example</code> before exposing it on a network.</p>
+      <ul>
+        <li><a href="https://github.com/pharmbio/repuragent" target="_blank" rel="noopener noreferrer">Repuragent on GitHub</a>: source and issues.</li>
+        <li><a href="https://repuragent.readthedocs.io/" target="_blank" rel="noopener noreferrer">Documentation</a>: installation, architecture and tool reference.</li>
+        <li><a href="https://www.remedi4all.org/" target="_blank" rel="noopener noreferrer">REMEDi4ALL</a>: the European drug repurposing project behind the SOPs.</li>
+        <li><a href="/case-study">Case studies</a>: three archived runs with transcripts and files.</li>
+      </ul>
+
+      <h2 id="guide">Using it well</h2>
+      <h3>Writing a request</h3>
+      <ul>
+        <li>Name the disease or target, and what a good answer looks like: a ranked list, a yes or no, a table to give to a wet lab.</li>
+        <li>State filters and limits you care about, for example clinical phase, approved drugs only, or the top 20.</li>
+        <li>Say which uploaded file holds what. The agents get the file paths, but not what a column means.</li>
+        <li>For a follow-up that depends on the previous result (“now rank those by hERG risk”), write it in the same conversation.</li>
+      </ul>
+      <h3>Approving a plan</h3>
+      <p>You can approve the plan as it stands, or write what should change and send it. You can also approve with conditions, for example <em>go ahead, but only drugs in phase 3 or later</em>. Stop ends a run at the next safe point; finished work is kept and your next message continues from there.</p>
+      <h3>Files</h3>
+      <p>Uploads and generated files belong to the conversation that made them, and are kept until you delete that conversation. Download any file from the Files tab, or open the conversation's folder under <code>persistence/results/</code>.</p>
+
+      <h2 id="contact">Contact</h2>
+      <p>Questions and bug reports:</p>
+      <ul>
+        <li><strong>Dinh Long Huynh</strong>, PhD student</li>
+        <li>Uppsala University and Science for Life Laboratory, Uppsala</li>
+        <li>Email: <a href="mailto:dinh-long.huynh@uu.se">dinh-long.huynh@uu.se</a></li>
+        <li>GitHub: <a href="https://github.com/DinhLongHuynh" target="_blank" rel="noopener noreferrer">DinhLongHuynh</a></li>
+        <li>ORCID: <a href="https://orcid.org/0009-0009-4954-8935" target="_blank" rel="noopener noreferrer">0009-0009-4954-8935</a></li>
+      </ul>
+    </article>
+  </div>
+</main>
+<script src="/static/js/common.js"></script>
+<script src="/static/vendor/mermaid.min.js"></script>
+<script>mermaid.initialize({startOnLoad: true, theme: "base", flowchart: {useMaxWidth: true, htmlLabels: true, nodeSpacing: 36, rankSpacing: 56, padding: 14, curve: "basis"}, themeVariables: {fontSize: "15px", primaryColor: "#fdf3f2", primaryBorderColor: "#98101a", primaryTextColor: "#16110f", lineColor: "#6b5f5a", fontFamily: "Inter, sans-serif"}});</script>
+</body>
+</html>

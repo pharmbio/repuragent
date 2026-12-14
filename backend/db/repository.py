@@ -100,6 +100,38 @@ class ConversationRepository:
             (thread_id,),
         )
 
+    async def get_blank_thread(self) -> Optional[Dict[str, Any]]:
+        '''The most recent conversation nothing has been sent to, or None.
+
+        A conversation gets a rendered timeline the moment its first message is sent, so
+        an empty `ui_timeline` almost means "never written in". Almost: a conversation
+        carried forward from before the `conversations` table has checkpoints but no
+        timeline yet, so a thread with any checkpoint is not blank either.
+
+        Returns:
+        ----------
+        row (dict): `thread_id`, `title`, `created_at`, `updated_at`, or None when every conversation has content.
+        '''
+
+        has_checkpoints = await db.fetch_one(
+            "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'checkpoints'"
+        )
+        checkpoint_clause = (
+            "AND NOT EXISTS (SELECT 1 FROM checkpoints WHERE checkpoints.thread_id = conversations.thread_id)"
+            if has_checkpoints
+            else ""
+        )
+        return await db.fetch_one(
+            f"""
+            SELECT thread_id, title, created_at, updated_at
+            FROM conversations
+            WHERE (ui_timeline IS NULL OR ui_timeline = '{{}}' OR ui_timeline = '')
+              {checkpoint_clause}
+            ORDER BY updated_at DESC
+            LIMIT 1
+            """
+        )
+
     async def update_thread_title(self, thread_id: str, title: str) -> None:
         await db.execute(
             """

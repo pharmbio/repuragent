@@ -1,7 +1,7 @@
-'''The per-browser session object.
+'''The server-side state of one conversation's transcript.
 
-One `UIState` per connected Gradio session. It holds the rendered timeline, the
-sidebar's file lists, which threads are running, and the approval gate's payload.
+One `UIState` per conversation the server is holding. It holds the rendered timeline,
+which threads are running, and the approval gate's payload.
 
 Two fields need care:
 
@@ -20,9 +20,20 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Set
 
-from gradio.components.chatbot import ChatMessage
-
 from app.app_config import AppRunConfig
+
+
+@dataclass
+class ChatMessage:
+    '''One entry of the rendered transcript.
+
+    `content` is plain text for a user message and the block's rendered HTML for an
+    agent block; `metadata` carries `id`, `title`, `status` and `duration`.
+    '''
+
+    role: str
+    content: Any = ""
+    metadata: Optional[Dict[str, Any]] = None
 
 
 @dataclass(slots=True)
@@ -44,7 +55,7 @@ class FileRecord:
 
 @dataclass
 class UIState:
-    '''Container for the Gradio UI session state.'''
+    '''Container for one conversation's rendered state.'''
 
     # Conversations
     thread_ids: List[Dict[str, Any]] = field(default_factory=list)

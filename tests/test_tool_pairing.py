@@ -30,7 +30,7 @@ from langchain_core.runnables import RunnableLambda
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
-from tests.fakes import scripted, tool_call
+from tests.fakes import responses_blocks, scripted, tool_call
 from tests.harness import (
     assert_every_model_call_is_valid,
     assert_tool_pairing,
@@ -253,6 +253,14 @@ def test_a_delegation_leaves_no_orphaned_tool_message() -> None:
 
 
 def test_a_plan_update_beside_a_handoff_stays_paired() -> None:
+    _plan_update_beside_a_handoff("chat")
+
+
+def test_a_plan_update_beside_a_handoff_stays_paired_on_the_responses_api() -> None:
+    _plan_update_beside_a_handoff("responses")
+
+
+def _plan_update_beside_a_handoff(shape: str) -> None:
     '''A parallel call in the delegating turn is the mirror-image failure.
 
     The sibling `ToolMessage` is written into the graph the handoff abandons, so
@@ -296,6 +304,8 @@ def test_a_plan_update_beside_a_handoff_stays_paired() -> None:
             AIMessage(content="# Response Summary\n\n## Answer\nDone."), label="report"
         ),
     }
+    for model in models.values():
+        model.shape = shape
     workdir = None
     try:
         workdir = _run(models, thread_id="parallel")
@@ -313,6 +323,10 @@ def test_a_plan_update_beside_a_handoff_stays_paired() -> None:
         caller = final[brief - 1]
         assert isinstance(caller, AIMessage), caller
         assert [call["id"] for call in caller.tool_calls] == ["h1"], caller.tool_calls
+        if shape == "responses":
+            # The sibling's `function_call` block went too, or it would still be sent.
+            sent = [b["call_id"] for b in caller.content if b.get("type") == "function_call"]
+            assert sent == ["h1"], caller.content
     finally:
         _restore_roots(originals)
         if workdir:
@@ -672,6 +686,14 @@ def test_only_the_first_of_two_handoffs_in_one_turn_is_delivered() -> None:
 
 
 def test_a_double_delegation_run_stays_paired_and_resolves() -> None:
+    _double_delegation("chat")
+
+
+def test_a_double_delegation_run_stays_paired_on_the_responses_api() -> None:
+    _double_delegation("responses")
+
+
+def _double_delegation(shape: str) -> None:
     '''End to end: the supervisor asks for two at once, then delegates the second.'''
 
     originals = _roots()
@@ -716,6 +738,8 @@ def test_a_double_delegation_run_stays_paired_and_resolves() -> None:
             AIMessage(content="# Response Summary\n\n## Answer\nDone."), label="report"
         ),
     }
+    for model in models.values():
+        model.shape = shape
     workdir = None
     try:
         workdir = _run(models, thread_id="double")
@@ -737,6 +761,95 @@ def test_a_double_delegation_run_stays_paired_and_resolves() -> None:
         _restore_roots(originals)
         if workdir:
             shutil.rmtree(workdir, ignore_errors=True)
+
+
+# --- The Responses API records each call twice ---------------------------------
+
+
+def _responses_turn(*calls: Dict[str, Any], said: str = "") -> AIMessage:
+    '''An `AIMessage` as the Responses API returns it: the calls are also content blocks.'''
+
+    message = AIMessage(content=said, name="supervisor", id="resp_1", tool_calls=list(calls))
+    return message.model_copy(update={"content": responses_blocks(message, "resp_1")})
+
+
+def test_the_harness_refuses_a_function_call_block_left_behind() -> None:
+    '''Editing `tool_calls` alone is what used to be enough, and is now a 400.
+
+    The live API answers this list with *"No tool output found for function call
+    p0"*: langchain-openai sends the `function_call` block from `content` whether or
+    not `tool_calls` still lists it. If the harness let it through, every test below
+    would be passing for the wrong reason.
+    '''
+
+    turn = _responses_turn(
+        tool_call("plan_update", {"step": 1}, "p0"),
+        tool_call("transfer_to_data_agent", {}, "h1"),
+    )
+    edited_the_old_way = turn.model_copy(update={"tool_calls": [turn.tool_calls[1]]})
+    brief = ToolMessage(content="TASK BRIEF", name="transfer_to_data_agent", tool_call_id="h1")
+    problems = tool_pairing_problems([HumanMessage(content="go"), edited_the_old_way, brief])
+    assert problems and "p0" in " ".join(problems), problems
+
+
+def test_the_handoff_drops_the_function_call_blocks_its_brief_cannot_answer() -> None:
+    from core.agents.handoff import handoff_messages
+
+    turn = _responses_turn(
+        tool_call("plan_update", {"step": 1, "status": "in_progress"}, "p0"),
+        tool_call("transfer_to_data_agent", {}, "h1"),
+        said="Starting step 1.",
+    )
+    brief = ToolMessage(content="TASK BRIEF", name="transfer_to_data_agent", tool_call_id="h1")
+
+    carried = handoff_messages([turn], brief, "h1")
+    kept = carried[0]
+    assert [call["id"] for call in kept.tool_calls] == ["h1"]
+    assert [b.get("call_id") for b in kept.content if b.get("type") == "function_call"] == ["h1"]
+    # The reasoning and the words survive; only the unanswerable call is gone.
+    assert [b["type"] for b in kept.content] == ["reasoning", "text", "function_call"], kept.content
+    assert_tool_pairing(carried, label="responses handoff update")
+    assert len(turn.content) == 4, "the original message was mutated"
+
+
+def test_repair_strips_an_unanswered_function_call_block() -> None:
+    from core.agents.context import repair_tool_pairing
+
+    turn = _responses_turn(
+        tool_call("python_executor", {"code": "x"}, "t1"),
+        tool_call("python_executor", {"code": "y"}, "t2"),
+        said="Running both.",
+    )
+    view = [
+        HumanMessage(content="rank these"),
+        turn,
+        ToolMessage(content="ok", name="python_executor", tool_call_id="t1"),
+    ]
+    repaired = repair_tool_pairing(view)
+    assert_tool_pairing(repaired, label="repaired")
+    assert [call["id"] for call in repaired[1].tool_calls] == ["t1"]
+    assert [b.get("call_id") for b in repaired[1].content if b.get("type") == "function_call"] == ["t1"]
+
+    # A healthy Responses-shaped pair is left exactly as it was.
+    healthy = view + [ToolMessage(content="ok", name="python_executor", tool_call_id="t2")]
+    assert repair_tool_pairing(healthy)[1] is turn
+
+
+def test_repair_strips_an_invalid_tool_call_nothing_answers() -> None:
+    '''A call whose arguments did not parse is still sent, so it must still be paired.'''
+
+    from core.agents.context import repair_tool_pairing
+
+    broken = AIMessage(
+        content="Trying.",
+        invalid_tool_calls=[
+            {"type": "invalid_tool_call", "name": "python_executor", "args": "{bad", "id": "t9", "error": "json"}
+        ],
+    )
+    repaired = repair_tool_pairing([HumanMessage(content="go"), broken])
+    assert_tool_pairing(repaired, label="repaired")
+    assert repaired[1].invalid_tool_calls == []
+    assert repaired[1].content == "Trying."
 
 
 if __name__ == "__main__":

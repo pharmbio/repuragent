@@ -10,6 +10,7 @@ collection, built and searched locally.
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import uuid
 from typing import Any, Dict, Iterator, List, Optional, Sequence
@@ -32,6 +33,10 @@ class ScriptedChatModel(BaseChatModel):
     cursor: Dict[str, int] = {}
     calls: List[List[BaseMessage]] = []
     label: str = "scripted"
+    # "chat": string content, as Chat Completions returned it. "responses": a list of
+    # blocks — reasoning, text, one `function_call` per tool call — as the Responses
+    # API returns it through `backend/utils/openai_chat.py`.
+    shape: str = "chat"
 
     @property
     def _llm_type(self) -> str:
@@ -45,6 +50,11 @@ class ScriptedChatModel(BaseChatModel):
         index = self.cursor.get("i", 0)
         self.cursor["i"] = index + 1
         message = self.script[index] if index < len(self.script) else AIMessage(content="done")
+        if self.shape == "responses":
+            response_id = f"resp_{uuid.uuid4().hex}"
+            return message.model_copy(
+                update={"id": response_id, "content": responses_blocks(message, response_id)}
+            )
         return message.model_copy(update={"id": str(uuid.uuid4())})
 
     def _generate(
@@ -64,6 +74,9 @@ class ScriptedChatModel(BaseChatModel):
         **kwargs: Any,
     ) -> Iterator[ChatGenerationChunk]:
         message = self._next(messages)
+        if self.shape == "responses":
+            yield from self._stream_blocks(message)
+            return
         text = message.content if isinstance(message.content, str) else ""
         chunk_size = 8
         pieces = [text[i : i + chunk_size] for i in range(0, len(text), chunk_size)] or [""]
@@ -72,6 +85,34 @@ class ScriptedChatModel(BaseChatModel):
         if message.tool_calls:
             yield ChatGenerationChunk(
                 message=AIMessageChunk(content="", id=message.id, tool_calls=message.tool_calls)
+            )
+
+    @staticmethod
+    def _stream_blocks(message: AIMessage) -> Iterator[ChatGenerationChunk]:
+        '''Stream a Responses-shaped message the way the real one arrives.
+
+        Each block carries an `index`, which is how chunk aggregation keeps them apart,
+        and the text block arrives in pieces. Every chunk carries the response id, as
+        `ResponsesChatOpenAI` guarantees.
+        '''
+
+        for position, block in enumerate(message.content):
+            if block.get("type") == "text":
+                text = block["text"]
+                for start in range(0, len(text), 8):
+                    yield ChatGenerationChunk(
+                        message=AIMessageChunk(
+                            content=[{"type": "text", "text": text[start : start + 8], "index": position}],
+                            id=message.id,
+                        )
+                    )
+                continue
+            yield ChatGenerationChunk(
+                message=AIMessageChunk(content=[{**block, "index": position}], id=message.id)
+            )
+        if message.tool_calls:
+            yield ChatGenerationChunk(
+                message=AIMessageChunk(content=[], id=message.id, tool_calls=message.tool_calls)
             )
 
     def with_structured_output(self, schema: Any, **kwargs: Any) -> Runnable:
@@ -100,8 +141,53 @@ class ScriptedChatModel(BaseChatModel):
         return RunnableLambda(_respond)
 
 
-def scripted(*messages: AIMessage, label: str = "scripted") -> ScriptedChatModel:
-    return ScriptedChatModel(script=list(messages), cursor={}, calls=[], label=label)
+def scripted(*messages: AIMessage, label: str = "scripted", shape: str = "chat") -> ScriptedChatModel:
+    return ScriptedChatModel(script=list(messages), cursor={}, calls=[], label=label, shape=shape)
+
+
+def responses_blocks(message: AIMessage, response_id: str = "resp_test") -> List[Dict[str, Any]]:
+    '''The content blocks the Responses API returns for a message like this one.
+
+    A reasoning item (carrying `encrypted_content`, because the models are configured
+    with `store=False`), then the text, then one `function_call` per tool call. Checked
+    against what `langchain-openai` builds with `output_version="responses/v1"`.
+
+    Parameters:
+    ---------
+    message (AIMessage): a scripted message, with string content and tool calls.
+    response_id (str): the response id the item ids are derived from.
+
+    Returns:
+    ----------
+    blocks (list): the message's content, as a Responses API reply.
+    '''
+
+    suffix = response_id.removeprefix("resp_")
+    blocks: List[Dict[str, Any]] = [
+        {
+            "type": "reasoning",
+            "id": f"rs_{suffix}",
+            "summary": [],
+            "encrypted_content": f"enc-{suffix}",
+        }
+    ]
+    text = message.content if isinstance(message.content, str) else ""
+    if text:
+        blocks.append(
+            {"type": "text", "text": text, "annotations": [], "id": f"msg_{suffix}", "phase": "final_answer"}
+        )
+    for call in message.tool_calls:
+        blocks.append(
+            {
+                "type": "function_call",
+                "name": call["name"],
+                "arguments": json.dumps(call["args"]),
+                "call_id": call["id"],
+                "id": f"fc_{call['id']}",
+                "status": "completed",
+            }
+        )
+    return blocks
 
 
 def tool_call(name: str, args: Dict[str, Any], call_id: str) -> Dict[str, Any]:

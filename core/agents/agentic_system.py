@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Literal, Optional
 
-from langchain.chat_models import init_chat_model
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
@@ -13,7 +12,6 @@ from app.config import (
     CONTEXT_COMPRESSION,
     CONTEXT_SUMMARY_MODEL,
     DATA_MODEL,
-    OPENAI_API_KEY,
     PLANNING_MODEL,
     PREDICTION_MODEL,
     REPORT_MODEL,
@@ -23,6 +21,7 @@ from app.config import (
     logger,
 )
 from backend.utils import plan_store
+from backend.utils.openai_chat import build_chat_model
 from core.agents.agents import (
     build_data_agent,
     build_planning_agent,
@@ -100,26 +99,30 @@ _context_summarizer = None
 _task_classifier = None
 
 
-# If we would like to change models, or model's providers, chaneg it from here only
-def _chat(model_name: str):
-    return init_chat_model(model_name, model_provider="openai", api_key=OPENAI_API_KEY)
+# Every chat model is built by `build_chat_model` (Responses API); ids live in app/config.py.
+def _chat(model_name: str, *, stream: bool = True):
+    return build_chat_model(model_name, stream=stream)
+
+
+# The three helpers are structured-output calls, so they never stream: see
+# `build_chat_model` for why a streamed one is refused by the Responses API.
 
 def _get_approval_judge():
     global _approval_judge
     if _approval_judge is None:
-        _approval_judge = _chat(APPROVAL_JUDGE_MODEL).with_structured_output(PlanFeedbackVerdict)
+        _approval_judge = _chat(APPROVAL_JUDGE_MODEL, stream=False).with_structured_output(PlanFeedbackVerdict)
     return _approval_judge
 
 def _get_context_summarizer():
     global _context_summarizer
     if _context_summarizer is None:
-        _context_summarizer = _chat(CONTEXT_SUMMARY_MODEL).with_structured_output(ContextDigest)
+        _context_summarizer = _chat(CONTEXT_SUMMARY_MODEL, stream=False).with_structured_output(ContextDigest)
     return _context_summarizer
 
 def _get_task_classifier():
     global _task_classifier
     if _task_classifier is None:
-        _task_classifier = _chat(TASK_CLASSIFIER_MODEL).with_structured_output(TaskClassification)
+        _task_classifier = _chat(TASK_CLASSIFIER_MODEL, stream=False).with_structured_output(TaskClassification)
     return _task_classifier
 
 def reset_model_cache() -> None:

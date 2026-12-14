@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# OS
+.DS_Store
+
+# Secrets and local config
+.env
+.env.local
+
+# Client caches
+.chembl_ws_client__*
+
+# Notebook checkpoints
+.ipynb_checkpoints/
+
+# Test runner cache
+.pytest_cache/
+
+# Pre-refactor snapshots taken by hand
+.backup/
+
+# NOTE: persistence/ is deliberately tracked. It holds this installation's
+# conversations, its SQLite database, the prebuilt SOP RAG index
+# (persistence/memory/sop_documents/) and the SOP corpus itself. Do not add it
+# here — a fresh clone needs the index, and an existing one needs its history.

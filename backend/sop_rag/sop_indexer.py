@@ -26,10 +26,11 @@ from langchain_community.vectorstores import Chroma
 from langchain_core.documents import Document
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
-from langchain_openai import ChatOpenAI, OpenAIEmbeddings
+from langchain_openai import OpenAIEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from app.config import OPENAI_API_KEY
+from backend.utils.openai_chat import build_chat_model
 from backend.sop_rag.config import (
     BM25_CORPUS_PATH,
     CHILD_SPLITTER_CONFIG,
@@ -290,7 +291,8 @@ page-number stub, a cropped fragment of a word — reply with the single word
             )
         ]
     )
-    llm = ChatOpenAI(model=LLM_CONFIG["image_description_model"], api_key=OPENAI_API_KEY)
+    # Responses API: `content` is a list of blocks, which `StrOutputParser` reduces to its text.
+    llm = build_chat_model(LLM_CONFIG["image_description_model"], stream=False)
     return prompt | llm | StrOutputParser()
 
 

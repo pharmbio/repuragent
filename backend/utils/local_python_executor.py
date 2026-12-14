@@ -508,6 +508,32 @@ _ALLOWED_DUNDERS = frozenset(
     }
 )
 
+# Plain names that are escape vectors without being dunders. A generator,
+# coroutine or traceback hands over its live frame, and a frame hands over the
+# real globals and builtins of whatever module created it (``df.iterrows()``
+# is a pandas generator). An event loop spawns processes through its own
+# methods, so stripping ``asyncio.create_subprocess_*`` alone is not enough.
+_FORBIDDEN_ATTRIBUTES = frozenset(
+    {
+        "gi_frame",
+        "cr_frame",
+        "ag_frame",
+        "tb_frame",
+        "tb_next",
+        "f_back",
+        "f_globals",
+        "f_locals",
+        "f_builtins",
+        "subprocess_exec",
+        "subprocess_shell",
+        # These run a callable on a thread the scope check is not watching, or load native code.
+        "run_in_executor",
+        "to_thread",
+        "set_default_executor",
+        "ctypeslib",
+    }
+)
+
 # ``str.format`` / ``str.format_map`` resolve their fields with Python's own
 # machinery, after the AST walker has finished checking — ``"{0.__globals__}"``
 # reaches a dunder the walker never sees. They are checked separately.
@@ -523,10 +549,10 @@ def _is_forbidden_dunder(name: str) -> bool:
 
     Returns:
     ----------
-    forbidden (boolean): True when it starts with ``__`` and is not in `_ALLOWED_DUNDERS`.
+    forbidden (boolean): True when it starts with ``__`` and is not in `_ALLOWED_DUNDERS`, or names a frame or process-spawning attribute in `_FORBIDDEN_ATTRIBUTES`.
     '''
 
-    return name.startswith("__") and name not in _ALLOWED_DUNDERS
+    return (name.startswith("__") and name not in _ALLOWED_DUNDERS) or name in _FORBIDDEN_ATTRIBUTES
 
 
 def _is_forbidden_attribute(obj: Any, name: str) -> bool:
@@ -1466,6 +1492,24 @@ def evaluate_with(
             context.__exit__(None, None, None)
 
 
+# Called as `wrapper(module_name, attribute_name, value)` for each attribute copied into a module the
+# interpreted code imports, and returns what to offer in its place. Set by the application to guard
+# libraries whose file access Python cannot see (see `backend/utils/scope_native.py`).
+ATTRIBUTE_WRAPPER = None
+
+
+def set_attribute_wrapper(wrapper) -> None:
+    '''Install the function that may replace an attribute of an imported module.
+
+    Parameters:
+    ---------
+    wrapper (callable): `wrapper(module_name, attribute_name, value)`, returning what to offer in place of `value`; None for no wrapping.
+    '''
+
+    global ATTRIBUTE_WRAPPER
+    ATTRIBUTE_WRAPPER = wrapper
+
+
 def get_safe_module(raw_module, authorized_imports, visited=None):
     '''Creates a safe copy of a module or returns the original if it's a function
 
@@ -1519,6 +1563,8 @@ def get_safe_module(raw_module, authorized_imports, visited=None):
                 if not check_module_authorized(getattr(attr_value, "__name__", ""), authorized_imports):
                     continue
                 attr_value = get_safe_module(attr_value, authorized_imports, visited=visited)
+            elif ATTRIBUTE_WRAPPER is not None:
+                attr_value = ATTRIBUTE_WRAPPER(module_name, attr_name, attr_value)
         except Exception as e:
             # lazy / dynamic loading module -> INFO log and skip
             logger.info(
@@ -2194,7 +2240,7 @@ def _drop_session(session_key: str) -> None:
 
     Parameters:
     ---------
-    session_key (str): the `<user>::<conversation>` session to forget, leaving every other session alone.
+    session_key (str): the conversation's session to forget, leaving every other session alone.
     '''
 
     with _registry_lock:
@@ -2317,6 +2363,7 @@ def local_python_executor(
     session_key: str = DEFAULT_SESSION_KEY,
     timeout: Optional[float] = DEFAULT_EXECUTION_TIMEOUT_SECONDS,
     cancel_event=None,
+    run_guard=None,
 ):
     '''Execute Python in a sandboxed interpreter with restricted imports.
 
@@ -2328,9 +2375,10 @@ def local_python_executor(
     code (str): The Python code to execute.
     authorized_imports (list): Modules importable in addition to `BASE_BUILTIN_MODULES`. Include `"*"` for unrestricted imports.
     variables (dict): Values injected into the session before the code runs.
-    session_key (str): Identifies the interpreter session. Callers must scope this to a (user, conversation) pair so state never leaks between them.
+    session_key (str): Identifies the interpreter session. Callers must scope this to one conversation so state never leaks between them.
     timeout (float): Wall-clock budget in seconds. On expiry the session is dropped and `ExecutionTimeout` is raised. Pass None to disable.
     cancel_event: Optional `threading.Event`; when set, the call raises `ExecutionCancelled` instead of waiting out the budget.
+    run_guard (callable): Optional; takes the function that runs the code and returns a wrapped one. It is applied inside the worker thread, which is the only place per-call context (such as the scope check) can be set, because a new thread inherits none.
 
     Returns:
     ----------
@@ -2356,9 +2404,10 @@ def local_python_executor(
     try:
         if variables:
             executor.send_variables(variables)
-        output, logs, is_final_answer = _call_with_timeout(
-            lambda: executor(code_action=code), timeout, cancel_event
-        )
+        work = lambda: executor(code_action=code)
+        if run_guard is not None:
+            work = run_guard(work)
+        output, logs, is_final_answer = _call_with_timeout(work, timeout, cancel_event)
     except (ExecutionTimeout, ExecutionCancelled):
         # The worker may still be stuck in a blocking call holding this
         # interpreter. Drop the session so the next call gets a clean one instead
@@ -2384,6 +2433,7 @@ __all__ = [
     "evaluate_python_code",
     "local_python_executor",
     "reset_executor_state",
+    "set_attribute_wrapper",
     "set_max_executor_sessions",
     "truncate_content",
 ]

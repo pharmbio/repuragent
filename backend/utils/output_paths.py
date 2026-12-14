@@ -8,7 +8,7 @@ Note the asymmetry that this creates and that has bitten before: **graph nodes r
 the scope from graph state, tools read it from the contextvar.** When the two
 disagree the plan file is written in one place and looked for in another, so the
 coroutine driving a run must pin the scope into an explicit `contextvars.Context`
-(see `app/run_controller.py::build_conversation_context`) rather than merely setting
+(see `app/web/runs.py::build_conversation_context`) rather than merely setting
 it inside a generator.
 '''
 
@@ -160,7 +160,14 @@ def task_file_path(
             conversation_id=conversation_id,
         )
     folder.mkdir(parents=True, exist_ok=True)
-    return folder / filename
+    # A name is a name: an absolute filename would replace the folder in the join, and `..` would
+    # climb out of it.
+    path = folder / filename
+    try:
+        path.resolve().relative_to(folder.resolve())
+    except ValueError:
+        raise ValueError(f"'{filename}' is not a plain file name inside the output folder.")
+    return path
 
 
 def list_task_files(conversation_id: str) -> List[Path]:

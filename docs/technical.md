@@ -8,7 +8,7 @@ This chapter presents technical details under the hood of Repuragent. It provide
 
 | Component | Role | Local app | Web app |
 | --- | --- | --- | --- |
-| UI/API | Gradio + FastAPI (`app/gradio_app.py`) | Serves straight to `localhost`; no sign-in | Same widgets, plus auth routes and retention hooks |
+| UI/API | FastAPI serving static pages, a JSON API and an event stream (`app/web/`) | Listens on `127.0.0.1`; no sign-in, a Host/Origin guard instead | Same pages, plus sign-in and retention |
 | Agent graph | `core/agents/agentic_system.py` — classify → plan → human approval → a nested execution subgraph | Identical | Identical |
 | Short-term memory | LangGraph checkpoints (conversations, tool outputs) | SQLite, `persistence/memory/shortterm_memory/langgraph_checkpoints.db` | PostgreSQL database |
 | Conversation list | Titles and rendered timelines | The `conversations` table in the same SQLite file | The `user_threads` table, scoped by account |
@@ -18,14 +18,14 @@ This chapter presents technical details under the hood of Repuragent. It provide
 
 ### 5.1.2 Data Flow
 
-1. **User input** enters through Gradio, is checkpointed by LangGraph, and becomes the “messages” consumed by the graph.
+1. **User input** is posted to `/api/threads/<id>/messages`. The run executes on the server (`app/web/runs.py`), independent of the browser tab, which follows it over an event stream; LangGraph checkpoints it, and it becomes the “messages” consumed by the graph.
 2. **Routing** (`task_classifier`) decides between a full plan, a direct execution, a follow-up, and a question about the conversation itself. It routes on *dependence*, not size, so a follow-up like “now rank those by hERG risk” is recognised as one.
 3. **Planning agent** produces the breakdown and the run stops at a human-approval interrupt. Approval may carry conditions, which become constraints on the execution.
 4. **`plan_init`** parses the approved plan into `plan.md` in the conversation's output folder. That file is the contract the supervisor executes and the progress the task-monitor panel renders.
 5. **Supervisor** writes a brief per step and delegates it to a specialist, recording each outcome with `plan_update`. Specialists are context-isolated: by default each sees its brief and its own work, not the conversation. A delegation that continues one of the specialist's sessions also shows it its own earlier work in that session (see *Specialist sessions*).
 6. **Specialist agents** (research, prediction, data) are LangGraph nodes bound to tool suites. Tool calls persist artifacts via `backend/utils/output_paths.py` inside the active conversation's directory.
 7. **Report agent** writes the final answer against the evidence the run produced.
-8. **Downloads** are gated by HMAC-signed tokens (`FILE_DOWNLOAD_SECRET`) that embed the path, the conversation and an expiry, and the route re-checks that the path is inside that conversation's own directories before serving it.
+8. **Files** are addressed by opaque keys (`data:<path>` / `results:<path>`), never by a filesystem path. A key resolves only if it is listed for that conversation and lies inside its own folders, and HTML or SVG an agent wrote is always served as a download, never rendered on the app's origin.
 
 ## 5.2 Agents & Tools
 

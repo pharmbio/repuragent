@@ -8,7 +8,6 @@ langgraph-checkpoint==4.2.0
 langgraph-checkpoint-sqlite==3.1.1
 langgraph-prebuilt==1.1.0
 openai>=2.14,<4
-gradio==5.49.1
 fastapi>=0.115,<1
 uvicorn>=0.32,<1
 python-multipart>=0.0.20
@@ -31,11 +30,11 @@ huggingface-hub>=0.34
 aiosqlite>=0.20
 SQLAlchemy>=2.0,<3
 
-# Specilise packages
+# Specialised packages
 chembl-webresource-client>=0.10.9
 pubchempy>=1.0.4
 pybel>=0.15.5,<0.16
-pandasgwas>=1.2
+pandasgwas>=1.2,<2   # 2.0 removed pandasgwas.get_variants, which backend/kgg/api_utils.py imports
 networkx>=3.2,<4
 pandas>=2.2
 numpy>=1.26,<3
@@ -45,6 +44,9 @@ matplotlib>=3.9
 seaborn>=0.13
 plotly>=6,<7
 openpyxl>=3.1
+# File previews and reads: .docx in the Files tab, legacy .xls through read_files
+python-docx>=1.1
+xlrd>=2.0
 rdkit>=2024.3
 
 # for RAG

@@ -59,6 +59,44 @@ async def create_thread(title: Optional[str] = None) -> ConversationMeta:
     )
 
 
+async def thread_exists(thread_id: str) -> bool:
+    '''Whether a conversation with this id has a row.
+
+    Every route that names a conversation asks this first. There is no owner to check
+    on a local install; what is checked is that the id names a conversation this app
+    created, so a crafted id never reaches a path join or the checkpointer.
+
+    Parameters:
+    ---------
+    thread_id (str): the conversation id from the request.
+
+    Returns:
+    ----------
+    exists (boolean): True when the row exists.
+    '''
+
+    await _repo.ensure_schema()
+    return bool(await _repo.get_thread(thread_id))
+
+
+async def ensure_blank_thread() -> ConversationMeta:
+    '''An empty conversation to type into, created only if there is none.
+
+    Opening the workspace lands in a conversation ready for a first message, and
+    opening it again reuses that one rather than adding another empty row each time.
+
+    Returns:
+    ----------
+    meta (ConversationMeta): an existing conversation with no messages, else a new one.
+    '''
+
+    await _repo.ensure_schema()
+    row = await _repo.get_blank_thread()
+    if row:
+        return _row_to_meta(row)
+    return await create_thread()
+
+
 async def update_thread_title(thread_id: str, title: str) -> None:
     await _repo.ensure_schema()
     await _repo.update_thread_title(
@@ -95,9 +133,11 @@ async def save_timeline(thread_id: str, timeline: Dict[str, Any]) -> None:
 __all__ = [
     "create_thread",
     "delete_thread",
+    "ensure_blank_thread",
     "load_threads",
     "load_timeline",
     "new_thread_id",
+    "thread_exists",
     "save_timeline",
     "update_thread_title",
 ]

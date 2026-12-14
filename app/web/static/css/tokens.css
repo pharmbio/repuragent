@@ -1,0 +1,87 @@
+/* Design tokens. Brand colours come from the pharmb.io logo: capsule red and warm
+   taupe. Every colour, size and radius in the app is read from here (DESIGN_RULES.md).
+   The red gradient is allowed on the top navigation, the home hero and page hero
+   bands only; working surfaces stay flat. */
+
+@font-face {
+  font-family: "Inter"; src: url("/static/fonts/inter-latin.woff2") format("woff2");
+  font-weight: 100 900; font-style: normal; font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Inter"; src: url("/static/fonts/inter-latin-ext.woff2") format("woff2");
+  font-weight: 100 900; font-style: normal; font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Space Grotesk"; src: url("/static/fonts/space-grotesk-latin.woff2") format("woff2");
+  font-weight: 300 700; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono"; src: url("/static/fonts/jetbrains-mono-latin.woff2") format("woff2");
+  font-weight: 100 800; font-style: normal; font-display: swap;
+}
+
+:root {
+  /* Brand */
+  --red-50: #fdf3f2;
+  --red-100: #fbe2e0;
+  --red-500: #b3141a;
+  --red-600: #98101a;
+  --red-700: #7c0d14;
+  --red-900: #4d080c;
+  --gradient-brand: linear-gradient(100deg, #0d0807 0%, #3a0a0e 45%, #7c0d14 100%);
+  --taupe-300: #cdbfb4;
+  --taupe-500: #9c8577;
+  --taupe-700: #6b5a4f;
+  --night: #16110f;
+
+  /* Surfaces and ink */
+  --bg: #fbf9f7;
+  --surface: #ffffff;
+  --surface-2: #f3eeea;
+  --surface-3: #ebe4de;
+  --border: #e3dad2;
+  --border-strong: #cdc0b5;
+  --ink: #16110f;
+  --ink-2: #4a3f39;
+  --ink-3: #75675e;
+  --accent: var(--red-600);
+  --accent-hover: var(--red-700);
+  --accent-soft: var(--red-50);
+  --on-accent: #ffffff;
+  --focus: #1d6fd8;
+
+  /* Status: always paired with a text label, never colour alone */
+  --ok: #2b6f46;
+  --ok-soft: #e8f3ec;
+  --warn: #8a5a00;
+  --warn-soft: #fbf1dc;
+  --bad: #7c0d14;
+  --bad-soft: #fbe9e7;
+
+  /* Type */
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Space Grotesk", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --fs-xs: 0.75rem;
+  --fs-sm: 0.8125rem;
+  --fs-md: 0.9375rem;
+  --fs-lg: 1.125rem;
+  --fs-xl: 1.5rem;
+  --fs-2xl: clamp(1.75rem, 1.3rem + 1.6vw, 2.5rem);
+
+  /* Space and shape */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+  --radius: 5px;
+  --hairline: 0 1px 0 rgba(22, 17, 15, 0.04);
+  --nav-h: 72px;
+  --sidebar-w: 272px;
+  --ease: 120ms ease;
+}

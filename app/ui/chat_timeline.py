@@ -5,15 +5,12 @@ from copy import deepcopy
 from html import escape
 from typing import Any, Dict, Iterable, List, Optional, Set
 
-import gradio as gr
-from gradio.components.chatbot import ChatMessage
-
 try:
     from markdown_it import MarkdownIt
 except ImportError:  # pragma: no cover - optional
     MarkdownIt = None
 
-from app.state import UIState
+from app.state import ChatMessage, UIState
 from app.ui import tool_display
 from app.ui.formatters import derive_message_id
 
@@ -642,9 +639,8 @@ def _refresh_block_message(state: UIState, block_id: str) -> None:
         return
     # Always HTML. Mixing markdown and HTML rendering meant a block's typography
     # changed the moment it gained its first tool call.
-    state.messages[index].content = gr.HTML(
-        value=_render_block_html(block["items"], agent_name=block.get("agent_name", "")),
-        container=False,
+    state.messages[index].content = _render_block_html(
+        block["items"], agent_name=block.get("agent_name", "")
     )
 
 

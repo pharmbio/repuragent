@@ -10,14 +10,12 @@ by an older version of this app has **no snapshot**, only a checkpoint. Without 
 fallback it would open as an empty transcript with its own history sitting unread in
 the same database file.
 
-`DetachedTimelineWriter` covers the case where the run keeps going while the user is
-looking at another conversation. Every event used to cost a load, a full rebuild and
-a save; a long unwatched run turned into hundreds of those round trips.
+A run is owned by the server (`app/web/runs.py`) and keeps its own state while it
+goes, whoever is watching, so there is no separate path for an unwatched run.
 '''
 
 from __future__ import annotations
 
-import time
 from typing import Any, Dict, Optional
 
 from app.config import logger
@@ -32,9 +30,6 @@ from app.ui.chat_timeline import (
 )
 
 TIMELINE_STATE_VERSION = 1
-
-# How long a detached run may buffer changes before writing them.
-DETACHED_FLUSH_SECONDS = 2.0
 
 
 def serialize_timeline_state(state: UIState) -> Dict[str, Any]:
@@ -154,44 +149,7 @@ async def load_detached(thread_id: str) -> UIState:
     return detached
 
 
-class DetachedTimelineWriter:
-    '''Buffers timeline updates for a run whose thread nobody is watching.'''
-
-    def __init__(self, thread_id: str) -> None:
-        self._thread_id = thread_id
-        self._state: Optional[UIState] = None
-        self._dirty = False
-        self._last_flush = 0.0
-
-    async def state(self) -> UIState:
-        if self._state is None:
-            self._state = await load_detached(self._thread_id)
-            self._last_flush = time.monotonic()
-        return self._state
-
-    def mark_dirty(self) -> None:
-        self._dirty = True
-
-    async def maybe_flush(self, *, force: bool = False) -> None:
-        if not self._dirty or self._state is None:
-            return
-        now = time.monotonic()
-        if not force and now - self._last_flush < DETACHED_FLUSH_SECONDS:
-            return
-        await save_timeline(self._thread_id, serialize_timeline_state(self._state))
-        self._dirty = False
-        self._last_flush = now
-
-    def discard(self) -> None:
-        '''Drop the buffer after the viewer reattached and took over.'''
-
-        self._state = None
-        self._dirty = False
-
-
 __all__ = [
-    "DETACHED_FLUSH_SECONDS",
-    "DetachedTimelineWriter",
     "apply_snapshot",
     "load_detached",
     "persist",

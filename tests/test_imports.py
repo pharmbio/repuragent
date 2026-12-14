@@ -29,6 +29,13 @@ MODULES: List[str] = [
     "backend.utils.figure_capture",
     "backend.utils.local_python_executor",
     "backend.utils.retention",
+    "backend.utils.scope_policy",
+    "backend.utils.scope_static",
+    "backend.utils.scope_enforcer",
+    "backend.utils.scope_native",
+    "backend.utils.safe_pickle",
+    "backend.utils.chembl_client",
+    "backend.utils.openai_chat",
     # retrieval
     "backend.sop_rag.config",
     "backend.sop_rag.bm25_corpus",
@@ -57,23 +64,18 @@ MODULES: List[str] = [
     "app.conversation_store",
     "app.timeline_store",
     "app.files",
-    "app.downloads",
-    "app.run_controller",
-    "app.session",
-    "app.partners",
-    # ui
+    # transcript rendering
     "app.ui.formatters",
     "app.ui.tool_display",
     "app.ui.chat_timeline",
-    "app.ui.approval",
-    "app.ui.progress_panel",
-    "app.ui.conversation_panel",
-    "app.ui.projection",
-    "app.ui.theme",
-    "app.ui.scripts",
-    "app.ui.assets",
-    "app.ui.layout",
-    "app.gradio_app",
+    # web server
+    "app.web.guard",
+    "app.web.payloads",
+    "app.web.case_transcripts",
+    "app.web.case_studies",
+    "app.web.runs",
+    "app.web.api",
+    "app.web.server",
     "main",
 ]
 
@@ -134,6 +136,25 @@ def test_tool_inventory_is_complete() -> None:
     assert not missing, f"tools lost in the refactor: {sorted(missing)}"
 
 
+def test_gradio_is_gone() -> None:
+    '''The front end is FastAPI serving static pages; nothing imports Gradio any more.'''
+
+    import re
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parent.parent
+    pattern = re.compile(r"^\s*(import gradio|from gradio)\b", re.M)
+    offenders = [
+        str(path.relative_to(repo_root))
+        for entry in ("app", "backend", "core", "main.py")
+        for path in ([repo_root / entry] if (repo_root / entry).is_file() else (repo_root / entry).rglob("*.py"))
+        if "__pycache__" not in path.parts and pattern.search(path.read_text(encoding="utf-8"))
+    ]
+    assert not offenders, offenders
+    requirements = (repo_root / "requirements.txt").read_text(encoding="utf-8").lower()
+    assert not re.search(r"^gradio\b", requirements, re.M)
+
+
 def test_nothing_still_reaches_for_auth_postgres_or_the_librarian() -> None:
     '''The three removals, checked as text rather than asserted in prose.
 
@@ -154,13 +175,18 @@ def test_nothing_still_reaches_for_auth_postgres_or_the_librarian() -> None:
         r"|SENDGRID_API_KEY|librarian_search|literature_search_librarian|LIBRARIAN_\w+)\b"
         r"|langgraph\.checkpoint\.postgres"
         r"|\bbackend\.auth\b|\bapp\.auth_routes\b|\bapp\.demo_threads\b|\bbackend\.db\.pool\b"
+        r"|\bapp\.web\.security\b|\brequire_user\b|/api/auth\b|/api/me\b|\bset_current_user_id\b"
     )
     searched = ["app", "backend", "core", "persistence/memory", "tests", "main.py", "requirements.txt"]
 
     offences = []
     for entry in searched:
         target = repo_root / entry
-        paths = [target] if target.is_file() else sorted(target.rglob("*.py")) + sorted(target.rglob("*.sql"))
+        paths = [target] if target.is_file() else [
+            path for suffix in ("*.py", "*.sql", "*.js", "*.html") for path in sorted(target.rglob(suffix))
+            # Vendored, minified third-party code; nothing of ours lives in it.
+            if "vendor" not in path.parts
+        ]
         for path in paths:
             if "__pycache__" in path.parts or path.name == Path(__file__).name:
                 continue
@@ -178,5 +204,7 @@ if __name__ == "__main__":
     print("langchain v1 surface OK")
     test_tool_inventory_is_complete()
     print("tool inventory complete OK")
+    test_gradio_is_gone()
+    print("no gradio OK")
     test_nothing_still_reaches_for_auth_postgres_or_the_librarian()
     print("no auth/postgres/librarian references OK")

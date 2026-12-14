@@ -1,7 +1,7 @@
 '''The seams between modules.
 
 Splitting a 2 700-line module into twenty leaves gaps that no import can catch: a
-handler wired with the wrong number of inputs, or a method called on a collaborator
+page calling a route the server does not have, or a method called on a collaborator
 that never had it. Both are runtime errors on a user's first click, and both are
 structural enough to check here.
 
@@ -12,101 +12,57 @@ check is pointed at the conversation store's collaborator instead.
 
 from __future__ import annotations
 
-import ast
 import inspect
 import pathlib
-from typing import List, Tuple
+import re
+from typing import List
 
-EVENT_METHODS = {"click", "submit", "change", "tick", "upload", "load"}
+def _browser_calls() -> List[str]:
+    '''Every API path the page scripts request, with each interpolated value as `{}`.
 
-
-def _handler_arity(module, name: str) -> Tuple[int, bool]:
-    '''`(positional parameter count, accepts *args)` for a handler function.
-
-    Parameters:
-    ---------
-    module (module): where the handler is defined.
-    name (str): the handler's name.
+    The scripts build a URL by concatenation (`"/api/threads/" + encodeURIComponent(id)
+    + "/files"`), so a literal is followed through its `+` chain and every
+    `encodeURIComponent(...)` becomes one path parameter. The query string is dropped:
+    routing does not see it.
 
     Returns:
     ----------
-    arity (tuple): `(positional parameter count, accepts *args)`.
+    paths (list): the distinct request paths, such as `/api/threads/{}/files`.
     '''
 
-    function = getattr(module, name)
-    signature = inspect.signature(function)
-    positional = [
-        parameter
-        for parameter in signature.parameters.values()
-        if parameter.kind
-        in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    piece = r'(?:\s*\+\s*(?:encodeURIComponent\([^()]*(?:\([^()]*\)[^()]*)*\)|"[^"]*"))'
+    chain = re.compile(r'"(/api/[^"]*)"(' + piece + r'*)')
+    paths = set()
+    for script in pathlib.Path("app/web/static/js").glob("*.js"):
+        for head, tail in chain.findall(script.read_text(encoding="utf-8")):
+            url = head
+            for part in re.findall(piece, tail):
+                part = part.strip().lstrip("+").strip()
+                url += "{}" if part.startswith("encodeURIComponent") else part.strip('"')
+            paths.add(url.split("?", 1)[0])
+    return sorted(paths)
+
+
+def test_every_api_call_the_pages_make_has_a_route() -> None:
+    '''A renamed or removed route is a runtime error on a user's first click.
+
+    This replaced the Gradio check that every handler matched its wired inputs: the
+    seam between the browser and the server is now a URL, so the URL is what is checked.
+    '''
+
+    from app.web.server import create_fastapi_app
+
+    templates = [
+        re.compile("^" + re.sub(r"\{[^}]+\}", "[^/]+", route.path) + "$")
+        for route in create_fastapi_app().routes
+        if getattr(route, "path", "").startswith("/api/")
     ]
-    star = any(
-        parameter.kind is inspect.Parameter.VAR_POSITIONAL
-        for parameter in signature.parameters.values()
-    )
-    return len(positional), star
-
-
-def _wired_events() -> List[Tuple[str, int]]:
-    '''`(handler name, number of wired inputs)` for every event in `layout.py`.
-
-    Returns:
-    ----------
-    events (list): `(handler name, number of wired inputs)` for every event in `layout.py`, so a handler cannot drift from its wiring.
-    '''
-
-    source = pathlib.Path("app/ui/layout.py").read_text()
-    tree = ast.parse(source)
-    events: List[Tuple[str, int]] = []
-
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
-            continue
-        if node.func.attr not in EVENT_METHODS:
-            continue
-
-        handler = node.args[0] if node.args else None
-        if handler is None:
-            handler = next(
-                (keyword.value for keyword in node.keywords if keyword.arg == "fn"), None
-            )
-        if not isinstance(handler, ast.Name):
-            continue
-
-        inputs = next((keyword.value for keyword in node.keywords if keyword.arg == "inputs"), None)
-        if inputs is None:
-            count = 0
-        elif isinstance(inputs, ast.List):
-            count = len(inputs.elts)
-        elif isinstance(inputs, ast.Constant) and inputs.value is None:
-            count = 0
-        else:
-            count = 1  # a single component passed bare
-        events.append((handler.id, count))
-    return events
-
-
-def test_every_handler_accepts_its_wired_inputs() -> None:
-    from app.ui import layout
-
-    events = _wired_events()
-    # A floor, not a count: it catches the parser silently finding nothing, which
-    # would make this test vacuously pass. Four fewer than the web build, whose
-    # sign-in, registration, password-reset and sign-out clicks are gone.
-    assert len(events) >= 13, f"expected the full wiring, found {len(events)}"
-
-    problems: List[str] = []
-    for name, wired in events:
-        if not hasattr(layout, name):
-            problems.append(f"{name} is wired but not imported into layout")
-            continue
-        arity, star = _handler_arity(layout, name)
-        if star:
-            continue
-        if arity != wired:
-            problems.append(f"{name} takes {arity} argument(s) but is wired with {wired}")
-    assert not problems, "Gradio wiring mismatch:\n  " + "\n  ".join(problems)
+    calls = _browser_calls()
+    # A floor, not a count: it catches the parser silently finding nothing.
+    assert len(calls) >= 12, calls
+    sample = [call.replace("{}", "x") for call in calls]
+    missing = [call for call, url in zip(calls, sample) if not any(t.match(url) for t in templates)]
+    assert not missing, f"the pages call routes the server does not have: {missing}"
 
 
 def test_repository_has_the_api_the_stores_call() -> None:
@@ -121,6 +77,7 @@ def test_repository_has_the_api_the_stores_call() -> None:
         "get_thread_timeline",
         "update_thread_timeline",
         "delete_thread",
+        "get_blank_thread",
     ):
         assert callable(getattr(ConversationRepository, name, None)), (
             f"ConversationRepository.{name} is missing"

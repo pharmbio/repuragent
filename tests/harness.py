@@ -162,6 +162,30 @@ def scoped_conversation(conversation_id: str = "conv") -> Iterator[None]:
         reset_current_conversation_id(conversation_token)
 
 
+def _calls_sent_with(message: Any) -> List[str]:
+    '''The call ids langchain-openai will send for this message, read the way it reads them.
+
+    Written independently of `core.agents.context.declared_call_ids` on purpose: this is
+    the provider's side of the check, and it must not agree with the code under test
+    merely because it is the same code. `tool_calls` and `invalid_tool_calls` both go
+    out as calls, and under the Responses API so does every `function_call` /
+    `custom_tool_call` block in `content` — whether or not `tool_calls` lists it.
+    '''
+
+    sent: List[str] = []
+    for call in list(getattr(message, "tool_calls", None) or []) + list(
+        getattr(message, "invalid_tool_calls", None) or []
+    ):
+        if call.get("id") and call["id"] not in sent:
+            sent.append(call["id"])
+    content = getattr(message, "content", None)
+    for block in content if isinstance(content, list) else []:
+        if isinstance(block, dict) and block.get("type") in ("function_call", "custom_tool_call"):
+            if block.get("call_id") and block["call_id"] not in sent:
+                sent.append(block["call_id"])
+    return sent
+
+
 def tool_pairing_problems(
     messages: Sequence[Any], *, label: str = "messages"
 ) -> List[str]:
@@ -173,7 +197,9 @@ def tool_pairing_problems(
     * a `tool` message must answer a `tool_call` on an *earlier* message —
       *"messages with role 'tool' must be a response to a preceeding message with
       'tool_calls'"*;
-    * an assistant message's `tool_call`s must each be answered.
+    * an assistant message's `tool_call`s must each be answered — and under the
+      Responses API that includes a `function_call` block left in `content` after its
+      `tool_calls` entry was removed: *"No tool output found for function call …"*.
 
     Parameters:
     ---------
@@ -204,9 +230,7 @@ def tool_pairing_problems(
                 f"[{label}] messages[{index}] {type(message).__name__} arrives while "
                 f"tool_calls {open_calls} are still unanswered"
             )
-        open_calls = [
-            call["id"] for call in (getattr(message, "tool_calls", None) or []) if call.get("id")
-        ]
+        open_calls = _calls_sent_with(message)
     if open_calls:
         problems.append(f"[{label}] the list ends with unanswered tool_calls {open_calls}")
     return problems

@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+import logging
 from typing import Any, Callable, Dict, List, Optional
 
 from langchain.agents import create_agent
+from langchain.agents.middleware import AgentMiddleware
+from langchain_core.messages import ToolMessage
+from langgraph.errors import GraphBubbleUp
 
+from backend.utils.cancellation import ExecutionCancelled
 from core.agents.context import AgentGraphState, bound_tool_result, build_context_middleware
 from core.agents.handoff import build_handoff_tools
 from core.prompts.prompts import (
@@ -108,6 +113,63 @@ def _supervisor_posture(state: Dict[str, Any]) -> str:
     return SUPERVISOR_POSTURES.get(category, SUPERVISOR_POSTURE_PLAN)
 
 
+logger = logging.getLogger(__name__)
+
+
+def _tool_failure(request, exc: Exception) -> ToolMessage:
+    '''The tool result a model sees when its tool raised.
+
+    Parameters:
+    ---------
+    request (ToolCallRequest): the call that failed.
+    exc (Exception): what it raised.
+
+    Returns:
+    ----------
+    message (ToolMessage): an error result answering the call, so the agent can retry or work around it.
+    '''
+
+    logger.exception("Tool %s raised", request.tool_call.get("name"))
+    return ToolMessage(
+        content=f"Tool error ({type(exc).__name__}): {exc}. Try different inputs or another approach; if the tool keeps failing, report it as blocked.",
+        tool_call_id=request.tool_call["id"],
+        name=request.tool_call.get("name"),
+        status="error",
+    )
+
+
+def _passes_through(exc: Exception) -> bool:
+    '''Whether an exception is control flow rather than a tool failure (interrupts, user stop).'''
+
+    return isinstance(exc, (GraphBubbleUp, ExecutionCancelled))
+
+
+class ContainToolErrors(AgentMiddleware):
+    '''Turn a tool's exception into an error result instead of ending the run.
+
+    ToolNode's default handler re-raises everything except bad-arguments errors, so one
+    failing tool (an unexpected pandas error inside a ChEMBL annotation, say) used to
+    abort the whole conversation turn. Interrupts and the user's stop pass through.
+    Both hooks are defined because the run is async but a sync-only hook is rejected there.
+    '''
+
+    def wrap_tool_call(self, request, handler):
+        try:
+            return handler(request)
+        except Exception as exc:
+            if _passes_through(exc):
+                raise
+            return _tool_failure(request, exc)
+
+    async def awrap_tool_call(self, request, handler):
+        try:
+            return await handler(request)
+        except Exception as exc:
+            if _passes_through(exc):
+                raise
+            return _tool_failure(request, exc)
+
+
 def _build(
     *,
     model,
@@ -130,7 +192,11 @@ def _build(
         name=name,
         state_schema=AgentGraphState,
         middleware=[
+            # Outermost, so an error result produced below is bounded like any other.
             bound_tool_result,
+            # An uncaught tool exception otherwise ends the whole run: ToolNode's default
+            # handler re-raises everything except bad-arguments errors.
+            ContainToolErrors(),
             build_context_middleware(
                 role=name,
                 compress=compress,

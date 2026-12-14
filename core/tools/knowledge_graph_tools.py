@@ -10,7 +10,7 @@ import httpx
 import pandas as pd
 import pybel
 import requests
-from chembl_webresource_client.new_client import new_client
+from backend.utils.chembl_client import new_client  # lazy: no network at import
 from langchain_core.tools import tool
 from pybel.dsl import Abundance, BiologicalProcess
 from backend.utils.cancellation import cancellable_tqdm as tqdm  # every tqdm loop is a Stop checkpoint
@@ -22,6 +22,8 @@ from backend.utils.output_paths import (
     task_file_path,
 )
 from backend.utils.storage_paths import get_data_root
+from backend.utils import safe_pickle
+from backend.utils.scope_policy import as_scoped_file, build_policy
 
 DATA_ROOT = get_data_root()
 
@@ -50,6 +52,31 @@ def _output_file(filename: str):
     '''
 
     return task_file_path(filename)
+
+
+def _load_kg(kg_path):
+    '''Load a knowledge graph this conversation saved, without running whatever the file carries.
+
+    The agent can write any bytes into its output folder, so the file is read with an unpickler
+    that resolves only the classes a knowledge graph is made of, and only from the conversation's
+    own files.
+
+    Parameters:
+    ---------
+    kg_path (str): the path of a `kg_<ID>.pkl` file, absolute or a bare name.
+
+    Returns:
+    ----------
+    kg (pybel BELGraph): the knowledge graph.
+    '''
+
+    policy = build_policy()
+    text = str(kg_path)
+    resolved = policy.require(text, 'read', event='load knowledge graph') if os.path.isabs(text) else policy.find_input(text)
+    if resolved is None:
+        raise FileNotFoundError(f"No knowledge graph named '{text}' in this conversation's files.")
+    kg = safe_pickle.load_path(resolved)
+    return kg
 
 
 # ========== Tool 1: Disease Search ==========
@@ -231,9 +258,7 @@ def extract_drugs_from_kg(kg_path: str) -> Dict[str, Any]:
 
     try:
         # Load the knowledge graph
-        import pickle
-        with open(kg_path, 'rb') as f:
-            kg = pickle.load(f)
+        kg = _load_kg(kg_path)
 
         drugs = []
 
@@ -360,9 +385,7 @@ def extract_mechanism_of_actions_from_kg(kg_path: str) -> Dict[str, Any]:
     result (dict): Dictionary containing side effect information
     '''
 
-    import pickle
-    with open(kg_path, 'rb') as f:
-        kg = pickle.load(f)
+    kg = _load_kg(kg_path)
 
     rows = []
 
@@ -437,9 +460,7 @@ def extract_proteins_from_kg(
 
     try:
         # Load the knowledge graph
-        import pickle
-        with open(kg_path, 'rb') as f:
-            kg = pickle.load(f)
+        kg = _load_kg(kg_path)
 
         # Initialize lists for building DataFrame
         protein_info = {
@@ -543,9 +564,7 @@ def extract_pathways_from_kg(kg_path: str) -> Dict[str, Any]:
 
     try:
         # Load the knowledge graph
-        import pickle
-        with open(kg_path, 'rb') as f:
-            kg = pickle.load(f)
+        kg = _load_kg(kg_path)
 
         pathways = []
 
@@ -671,9 +690,7 @@ def extract_side_effects_from_kg(
 
     try:
         # Load the knowledge graph
-        import pickle
-        with open(kg_path, 'rb') as f:
-            kg = pickle.load(f)
+        kg = _load_kg(kg_path)
 
         side_effects = []
 
@@ -1257,8 +1274,12 @@ def getDrugsforProteins(
     '''
 
     # Handle input
-    if isinstance(proteins, str) and os.path.isfile(proteins):
-        ext = os.path.splitext(proteins)[-1].lower()
+    try:
+        proteins_file = as_scoped_file(proteins)
+    except PermissionError as exc:
+        return {"success": False, "data": None, "output_file": None, "message": f"Error: {exc}", "metadata": {}}
+    if proteins_file:
+        ext = os.path.splitext(proteins_file)[-1].lower()
         if ext not in [".csv", ".tsv"]:
             return {
                 "success": False,
@@ -1268,7 +1289,7 @@ def getDrugsforProteins(
                 "metadata": {"input_file": proteins, "supported_formats": [".csv", ".tsv"]}
             }
         sep = "\t" if ext == ".tsv" else ","
-        df = pd.read_csv(proteins, sep=sep)
+        df = pd.read_csv(proteins_file, sep=sep)
         df.columns = [col.lower() for col in df.columns]
         if "gene_symbol" not in df.columns:
             return {
@@ -1488,10 +1509,14 @@ def getDrugsforMechanisms(
     '''
 
     # --- normalize input ---
-    if isinstance(moas, str) and os.path.isfile(moas):
-        ext = os.path.splitext(moas)[-1].lower()
+    try:
+        moas_file = as_scoped_file(moas)
+    except PermissionError as exc:
+        return {"success": False, "data": None, "output_file": None, "message": f"Error: {exc}", "metadata": {}}
+    if moas_file:
+        ext = os.path.splitext(moas_file)[-1].lower()
         sep = "\t" if ext == ".tsv" else ","
-        df_in = pd.read_csv(moas, sep=sep)
+        df_in = pd.read_csv(moas_file, sep=sep)
         df_in.columns = [c.lower() for c in df_in.columns]
         if "mechanism_of_action" not in df_in.columns:
             raise ValueError("No 'mechanism_of_action' column found in the file.")
@@ -1646,9 +1671,13 @@ def getDrugsforPathways(
     pathway_map: Dict[str, Dict[str, Any]] = {}
     source_names: List[str] = []
 
-    if isinstance(pathways, str) and os.path.isfile(pathways):
+    try:
+        pathways_file = as_scoped_file(pathways)
+    except PermissionError as exc:
+        return {"success": False, "data": None, "output_file": None, "message": f"Error: {exc}", "metadata": {}}
+    if pathways_file:
         try:
-            df, col_map = _load_pathway_frame(pathways)
+            df, col_map = _load_pathway_frame(pathways_file)
         except Exception as exc:
             return {
                 "success": False,

@@ -8,6 +8,7 @@ INSTITUTION = "2025, CBCS-SciLifeLab-Karolinska Institutet"
 CONTACT = "flavio.ballante@ki.se, flavioballante@gmail.com"
 
 import logging
+import uuid
 from pathlib import Path
 import pandas as pd
 from backend.utils.chemical_annotator.misc_utils import (
@@ -20,6 +21,7 @@ from backend.utils.chemical_annotator.chembl_utils import process_targets, get_p
 from backend.utils.chemical_annotator.kegg_utils import get_pathways_from_ec
 from langchain_core.tools import tool
 from backend.utils.output_paths import resolve_output_folder
+from backend.utils.scope_policy import as_scoped_file
 
 
 def _identifier_key(value):
@@ -72,13 +74,15 @@ def annotate_chemicals(
         log_path.unlink()
 
     # Configure logging
-    logging.basicConfig(
-        filename=str(log_path),
-        level=logging.INFO,
-        format='%(asctime)s - %(levelname)s - %(message)s',
-        force=True,
-    )
-    logger = logging.getLogger()
+    # A logger of its own, not `logging.basicConfig(force=True)`: that reconfigures the root
+    # logger of the whole process, so two conversations annotating at once wrote into each
+    # other's log file and the application's own handlers were removed.
+    logger = logging.getLogger(f"chemical_annotator.{uuid.uuid4().hex}")
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+    log_handler = logging.FileHandler(str(log_path))
+    log_handler.setFormatter(logging.Formatter('%(asctime)s - %(levelname)s - %(message)s'))
+    logger.addHandler(log_handler)
 
     try:
         # Add title/header to the log file
@@ -105,7 +109,10 @@ def annotate_chemicals(
         logger.info("")
 
         # Read input file
-        compounds_list = pd.read_csv(input_file, delimiter=r",")
+        scoped_input = as_scoped_file(input_file)
+        if scoped_input is None:
+            raise FileNotFoundError(f"No file named '{input_file}' in this conversation's uploads or outputs.")
+        compounds_list = pd.read_csv(scoped_input, delimiter=r",")
 
         # Always resolve to SMILES before querying downstream sources.
         smiles_column = find_smiles_column(compounds_list)
@@ -304,3 +311,7 @@ def annotate_chemicals(
     except Exception as e:
         logger.exception("An error occurred: %s", str(e))
         raise
+
+    finally:
+        logger.removeHandler(log_handler)
+        log_handler.close()

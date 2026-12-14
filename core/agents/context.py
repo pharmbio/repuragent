@@ -366,6 +366,112 @@ def prune_tool_traffic(
     return pruned
 
 
+# Responses API content blocks that are themselves a tool call. langchain-openai sends
+# each one as a `function_call` input item whether or not `tool_calls` still lists it.
+_CALL_BLOCK_TYPES = ("function_call", "custom_tool_call")
+
+
+def declared_call_ids(message: BaseMessage) -> List[str]:
+    '''Every tool call an `AIMessage` will send, wherever the message records it.
+
+    A call is recorded in up to three places, and the provider is sent all of them:
+    `tool_calls`; `invalid_tool_calls`, for a call whose arguments did not parse; and,
+    from the Responses API, a `function_call` block in `content`. Reading only
+    `tool_calls` misses the other two, and an unanswered call in either is refused
+    just the same — *"No tool output found for function call …"*.
+
+    Parameters:
+    ---------
+    message (BaseMessage): any message; only an `AIMessage` declares calls.
+
+    Returns:
+    ----------
+    call_ids (list): the call ids, in the order first declared, without repeats.
+    '''
+
+    call_ids: List[str] = []
+    for call in list(getattr(message, "tool_calls", None) or []) + list(
+        getattr(message, "invalid_tool_calls", None) or []
+    ):
+        call_id = call.get("id")
+        if call_id and call_id not in call_ids:
+            call_ids.append(call_id)
+    content = getattr(message, "content", None)
+    if isinstance(content, list):
+        for block in content:
+            if not isinstance(block, dict):
+                continue
+            if block.get("type") in _CALL_BLOCK_TYPES:
+                call_id = block.get("call_id")
+            elif block.get("type") == "tool_call":
+                call_id = block.get("id")
+            else:
+                continue
+            if call_id and call_id not in call_ids:
+                call_ids.append(call_id)
+    return call_ids
+
+
+def keep_tool_calls(message: BaseMessage, keep_ids: Any) -> BaseMessage:
+    '''A copy of an `AIMessage` declaring only the given tool calls.
+
+    Every place a call is recorded is filtered together (see `declared_call_ids`).
+    Editing `tool_calls` alone was enough under Chat Completions; under the Responses
+    API the call survives in `content` and is still sent.
+
+    Reasoning blocks are kept. A reasoning item left without the call that followed it
+    is accepted by the API (checked against the live endpoint), and it still holds
+    the model's reasoning about whatever it did go on to do.
+
+    Parameters:
+    ---------
+    message (BaseMessage): the `AIMessage` to reduce.
+    keep_ids (iterable): the call ids that may remain.
+
+    Returns:
+    ----------
+    message (BaseMessage): a copy holding only those calls, or the message itself when it declared nothing else.
+    '''
+
+    keep = set(keep_ids or ())
+    if all(call_id in keep for call_id in declared_call_ids(message)):
+        return message
+
+    update: Dict[str, Any] = {
+        "tool_calls": [
+            call for call in getattr(message, "tool_calls", None) or [] if call.get("id") in keep
+        ],
+        "invalid_tool_calls": [
+            call
+            for call in getattr(message, "invalid_tool_calls", None) or []
+            if call.get("id") in keep
+        ],
+    }
+    raw = getattr(message, "additional_kwargs", None) or {}
+    if isinstance(raw.get("tool_calls"), list):
+        update["additional_kwargs"] = {
+            **raw,
+            "tool_calls": [
+                item
+                for item in raw["tool_calls"]
+                if not isinstance(item, dict) or item.get("id") in keep
+            ],
+        }
+    content = getattr(message, "content", None)
+    if isinstance(content, list):
+        kept_content = []
+        for block in content:
+            if isinstance(block, dict) and block.get("type") in _CALL_BLOCK_TYPES:
+                if block.get("call_id") not in keep:
+                    continue
+            elif isinstance(block, dict) and block.get("type") == "tool_call":
+                if block.get("id") not in keep:
+                    continue
+            kept_content.append(block)
+        update["content"] = kept_content
+    return message.model_copy(update=update)
+
+
 def repair_tool_pairing(messages: Sequence[BaseMessage]) -> List[BaseMessage]:
     '''Drop tool traffic that no longer pairs, so no view can be rejected by the API.
 
@@ -381,9 +487,12 @@ def repair_tool_pairing(messages: Sequence[BaseMessage]) -> List[BaseMessage]:
     # Which call ids were declared, and where. A ToolMessage answers a call only if the AIMessage declaring it comes earlier, and only once.
     declared: Dict[str, int] = {}
     for index, message in enumerate(messages):
-        for call in getattr(message, "tool_calls", None) or []:
-            call_id = call.get("id")
-            if call_id and call_id not in declared:
+        if not isinstance(message, AIMessage):
+            continue
+        # Wherever the call is recorded: a Responses API `function_call` block in
+        # `content` is sent even when `tool_calls` no longer lists it.
+        for call_id in declared_call_ids(message):
+            if call_id not in declared:
                 declared[call_id] = index
 
     answered: set = set()
@@ -407,11 +516,11 @@ def repair_tool_pairing(messages: Sequence[BaseMessage]) -> List[BaseMessage]:
                 getattr(message, "name", "?"),
             )
             continue
-        calls = list(getattr(message, "tool_calls", None) or [])
+        calls = declared_call_ids(message) if isinstance(message, AIMessage) else []
         if not calls:
             repaired.append(message)
             continue
-        kept = [call for call in calls if call.get("id") in answered]
+        kept = [call_id for call_id in calls if call_id in answered]
         if len(kept) == len(calls):
             repaired.append(message)
             continue
@@ -422,18 +531,7 @@ def repair_tool_pairing(messages: Sequence[BaseMessage]) -> List[BaseMessage]:
         if not kept and not coerce_text(getattr(message, "content", None)).strip():
             # Nothing left to say and nothing left to call.
             continue
-        update: Dict[str, Any] = {"tool_calls": kept}
-        raw = getattr(message, "additional_kwargs", None) or {}
-        if isinstance(raw.get("tool_calls"), list):
-            update["additional_kwargs"] = {
-                **raw,
-                "tool_calls": [
-                    item
-                    for item in raw["tool_calls"]
-                    if not isinstance(item, dict) or item.get("id") in answered
-                ],
-            }
-        repaired.append(message.model_copy(update=update))
+        repaired.append(keep_tool_calls(message, kept))
     return repaired
 
 
@@ -476,9 +574,13 @@ def clipped_messages_for_summary(messages: Sequence[BaseMessage]) -> List[BaseMe
     selected: List[BaseMessage] = []
     for message in reversed(source):
         content = getattr(message, "content", None)
-        if isinstance(content, str) and len(content) > SUMMARY_SOURCE_MESSAGE_MAX_CHARS:
+        # A Responses API reply is a list of blocks; what the compressor reads of it is
+        # its text, so that is what gets bounded. These copies only feed
+        # `render_transcript`, never a model call that replays them.
+        text = content if isinstance(content, str) else coerce_text(content)
+        if len(text) > SUMMARY_SOURCE_MESSAGE_MAX_CHARS:
             message = message.model_copy(
-                update={"content": _shorten(content, SUMMARY_SOURCE_MESSAGE_MAX_CHARS)}
+                update={"content": _shorten(text, SUMMARY_SOURCE_MESSAGE_MAX_CHARS)}
             )
         cost = _estimate_message_chars(message)
         if selected and cost > budget:

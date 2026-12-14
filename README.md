@@ -69,7 +69,17 @@ cp .env.example .env        # then put your OPENAI_API_KEY in it
 docker compose up --build
 ```
 
-Open [http://localhost:7860](http://localhost:7860).
+Open [http://localhost:7860](http://localhost:7860). The home page links to the
+**Workspace**, where tasks run; there is no sign-in. The port is published on this machine
+only (`127.0.0.1:7860`), because anyone who can reach it can read every conversation.
+
+### Run without Docker
+
+```bash
+pip install -r requirements.txt   # Python 3.12+, and a JRE for the CPSign models
+cp .env.example .env              # then put your OPENAI_API_KEY in it
+python main.py                    # serves http://127.0.0.1:7860
+```
 
 Everything the app persists (the database, your conversations, uploads, results, the
 SOP corpus and its index) lives under `persistence/`, which is the single directory
@@ -87,11 +97,12 @@ docker compose down        # stop
 
 ```
 repuragent/
-├── app/           Gradio UI, the run loop, conversations, downloads
+├── app/           the web server (app/web/: pages, API, run manager), conversations, transcript rendering
 ├── core/          the agent graph (core/agents/), prompts, and every agent-facing tool (core/tools/)
 ├── backend/       the database, the SOP retrieval system, the sandbox, domain API clients
 ├── persistence/   everything that survives a restart: your conversations, the database,
 │                  uploads, results, the SOP corpus and its prebuilt index
+├── case_studies/  three archived runs, shown on the Case study page
 ├── models/        pre-trained CPSign ADMET models
 ├── docs/          technical documents
 └── main.py        entry point

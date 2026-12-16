@@ -51,6 +51,7 @@ rdkit>=2024.3
 
 # for RAG
 chromadb==0.6.3
+tokenizers==0.22.2
 unstructured>=0.18
 rank-bm25>=0.2.2
 pytesseract>=0.3.13

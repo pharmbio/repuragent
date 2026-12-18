@@ -122,15 +122,16 @@ DATABASE_TIMEOUT_SECONDS = _float_env("DATABASE_TIMEOUT_SECONDS", 30.0)
 # One knob per role. The planner and the data agent do the hardest reasoning; the
 # routers and judges are single-decision calls and run on a smaller model.
 # Every one of them is called through the Responses API (`backend/utils/openai_chat.py`).
-# gpt-5-mini and gpt-5-nano were retired: gpt-6.1-terra and gpt-6-luna replace them.
+# gpt-5-mini and gpt-5-nano were retired, and gpt-6.1-terra after them: every role
+# that is not on gpt-5.2 now runs on gpt-6-luna.
 
 PLANNING_MODEL = os.environ.get("PLANNING_MODEL", "gpt-5.2-2025-12-11")
 SUPERVISOR_MODEL = os.environ.get("SUPERVISOR_MODEL", "gpt-5.2-2025-12-11")
 DATA_MODEL = os.environ.get("DATA_MODEL", "gpt-5.2-2025-12-11")
-RESEARCH_MODEL = os.environ.get("RESEARCH_MODEL", "gpt-6.1-terra")
-PREDICTION_MODEL = os.environ.get("PREDICTION_MODEL", "gpt-6.1-terra")
-REPORT_MODEL = os.environ.get("REPORT_MODEL", "gpt-6.1-terra")
-TASK_CLASSIFIER_MODEL = os.environ.get("TASK_CLASSIFIER_MODEL", "gpt-6.1-terra")
+RESEARCH_MODEL = os.environ.get("RESEARCH_MODEL", "gpt-6-luna")
+PREDICTION_MODEL = os.environ.get("PREDICTION_MODEL", "gpt-6-luna")
+REPORT_MODEL = os.environ.get("REPORT_MODEL", "gpt-6-luna")
+TASK_CLASSIFIER_MODEL = os.environ.get("TASK_CLASSIFIER_MODEL", "gpt-6-luna")
 APPROVAL_JUDGE_MODEL = os.environ.get("APPROVAL_JUDGE_MODEL", "gpt-6-luna")
 CONTEXT_SUMMARY_MODEL = os.environ.get("CONTEXT_SUMMARY_MODEL", "gpt-5.2-2025-12-11")
 # Was gpt-4o-mini. Every model is built with `include=["reasoning.encrypted_content"]`,
@@ -139,7 +140,7 @@ CONTEXT_SUMMARY_MODEL = os.environ.get("CONTEXT_SUMMARY_MODEL", "gpt-5.2-2025-12
 EPISODE_EXTRACTION_MODEL = os.environ.get("EPISODE_EXTRACTION_MODEL", "gpt-6-luna")
 
 # SOP indexing
-SOP_IMAGE_DESCRIPTION_MODEL = os.environ.get("SOP_IMAGE_DESCRIPTION_MODEL", "gpt-6.1-terra")
+SOP_IMAGE_DESCRIPTION_MODEL = os.environ.get("SOP_IMAGE_DESCRIPTION_MODEL", "gpt-6-luna")
 SOP_EMBEDDING_MODEL = os.environ.get("SOP_EMBEDDING_MODEL", "text-embedding-3-large")
 
 # Counts every superstep across the graph and its sub-agents, so roughly two per

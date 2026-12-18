@@ -35,7 +35,8 @@ MODULES: List[str] = [
     "backend.utils.scope_native",
     "backend.utils.safe_pickle",
     "backend.utils.chembl_client",
-    "backend.utils.openai_chat",
+    "backend.utils.chat_models",
+    "backend.utils.embeddings",
     # retrieval
     "backend.sop_rag.config",
     "backend.sop_rag.bm25_corpus",

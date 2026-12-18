@@ -1021,13 +1021,15 @@
     const wantedTab = new URLSearchParams(location.search).get("tab");
     if (["monitor", "conversation", "files"].includes(wantedTab)) state.tab = wantedTab;
     try {
-      // No sign-in here. A link to a conversation opens it; arriving from Home lands in an
-      // empty conversation ready to type into, reused rather than created when one exists.
-      let wanted = decodeURIComponent(location.hash.slice(1));
-      if (!wanted) wanted = (await api("/api/threads/blank", { method: "POST" })).id;
+      // No sign-in here. A link to a conversation opens it; arriving from Home or the nav
+      // starts a new task, the same state the New task button gives — and like that button
+      // it creates nothing, so a visit that goes nowhere leaves no empty conversation
+      // behind. The first message is what makes the conversation. A hash naming a
+      // conversation that is gone starts a new task too, rather than opening an unrelated one.
+      const wanted = decodeURIComponent(location.hash.slice(1));
       await loadThreads();
-      const start = state.threads.find((t) => t.id === wanted) || state.threads[0];
-      if (start) await openThread(start.id); else renderAll();
+      const start = wanted ? state.threads.find((t) => t.id === wanted) : null;
+      if (start) await openThread(start.id); else await newTask();
       // A link may ask for a particular tab; opening a thread starts on Summary otherwise.
       if (["monitor", "conversation", "files"].includes(wantedTab)) selectTab(wantedTab);
     } catch (error) { fail(error); }

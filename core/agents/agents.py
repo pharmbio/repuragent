@@ -8,6 +8,7 @@ from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import ToolMessage
 from langgraph.errors import GraphBubbleUp
 
+from app.config import TOOL_REPEAT_LIMIT
 from backend.utils.cancellation import ExecutionCancelled
 from core.agents.context import AgentGraphState, bound_tool_result, build_context_middleware
 from core.agents.handoff import build_handoff_tools
@@ -144,6 +145,140 @@ def _passes_through(exc: Exception) -> bool:
     return isinstance(exc, (GraphBubbleUp, ExecutionCancelled))
 
 
+def _call_signature(tool_call: Dict[str, Any]) -> str:
+    '''A stable key for "the same call again": the tool name and its arguments.
+
+    Arguments are compared by their repr with dict keys sorted, so two calls that differ
+    only in how the model happened to order the keys count as the same call — which is
+    what the agent experiences, since the tool will do the same thing either way.
+
+    Parameters:
+    ---------
+    tool_call (dict): the `tool_call` from an `AIMessage`.
+
+    Returns:
+    ----------
+    signature (str): the key to compare against earlier calls.
+    '''
+
+    args = tool_call.get("args")
+    if isinstance(args, dict):
+        rendered = repr(sorted((str(key), repr(value)) for key, value in args.items()))
+    else:
+        rendered = repr(args)
+    return f"{tool_call.get('name')}::{rendered}"
+
+
+def _consecutive_repeats(messages: List[Any], signature: str) -> int:
+    '''How many times this exact call was the agent's most recent call, unbroken.
+
+    Walks back over the agent's own turns, newest first, and stops at the first call that
+    is something else. Only an unbroken run counts: an agent that alternates between two
+    calls is making a choice, however poor, while one that has sent the same call three
+    times running has stopped choosing.
+
+    Parameters:
+    ---------
+    messages (list): the agent's message list, oldest first.
+    signature (str): the signature of the call about to run.
+
+    Returns:
+    ----------
+    repeats (int): how many identical calls immediately precede this one.
+    '''
+
+    repeats = 0
+    for message in reversed(messages):
+        calls = getattr(message, "tool_calls", None)
+        if not calls:
+            continue
+        for call in reversed(calls):
+            if _call_signature(call) != signature:
+                return repeats
+            repeats += 1
+    return repeats
+
+
+def _repeat_refusal(request, repeats: int) -> ToolMessage:
+    '''The tool result that answers a call the guard would not run.
+
+    Phrased like `validate_brief` and `plan_update`: what was not done, why, and that the
+    way out is a different approach — delivered as the newest thing in the agent's context
+    rather than as a rule in a system prompt it has already read past. Deliberately short
+    and without suggestions. Which approach to try instead is the agent's to choose, and
+    it has its own tools and its brief to choose from; a list of hints here would be this
+    middleware doing the specialist's thinking for it, and would have to name tools that
+    not every agent holds.
+
+    Parameters:
+    ---------
+    request (ToolCallRequest): the call being refused.
+    repeats (int): how many identical calls came immediately before it.
+
+    Returns:
+    ----------
+    message (ToolMessage): an error result answering the call, so pairing stays valid.
+    '''
+
+    name = request.tool_call.get("name")
+    logger.warning("Refused repeat #%d of %s", repeats + 1, name)
+    previous = "The previous one" if repeats == 1 else f"The previous {repeats}"
+    return ToolMessage(
+        content=(
+            f"Refused: this is call {repeats + 1} of `{name}` with identical arguments, "
+            f"and it was not run. {previous} returned the same thing, so this one would "
+            "too. Try another approach."
+        ),
+        tool_call_id=request.tool_call["id"],
+        name=name,
+        status="error",
+    )
+
+
+class RefuseRepeatedToolCalls(AgentMiddleware):
+    '''Stop an agent that has stopped choosing, by refusing the Nth identical call.
+
+    Observed on the Open LLM service: a data agent re-sent one byte-identical
+    `python_executor` call 22 times, each generating exactly 492 tokens, until
+    `RECURSION_LIMIT` ended the run with nothing recorded. An earlier run did the same
+    107 times. Neither was a decoding accident that sampling fixes — the tool is
+    deterministic, so the result never changed, and nothing in the loop could make the
+    next turn differ. `OPENLLM_TEMPERATURE` is a contributing setting, not the cure:
+    measured over four completions of one prompt, raising it from 0 to 0.7 moved
+    distinct outputs from 1 of 4 to 3 of 4 and a real run looped anyway.
+
+    `DATA_SYSTEM_PROMPT` already says to recover by changing the approach rather than
+    repeating it, and the agent repeated anyway: obeying that rule needs the model to
+    notice the repeat, which is exactly what it is failing to do. So this is enforced
+    where it can be checked rather than taught where it can be read past — the same split
+    `validate_brief` makes, and the refusal arrives the same way, as the tool result.
+
+    The first `TOOL_REPEAT_LIMIT - 1` identical calls run normally: a retry after a
+    transient failure is legitimate work. Only an unbroken run is counted, so an agent
+    alternating between two calls is left alone.
+    '''
+
+    def _refusal(self, request) -> Optional[ToolMessage]:
+        if TOOL_REPEAT_LIMIT <= 0:
+            return None
+        state = request.state
+        if isinstance(state, dict):
+            messages = state.get("messages") or []
+        else:
+            messages = getattr(state, "messages", None) or []
+        signature = _call_signature(request.tool_call)
+        repeats = _consecutive_repeats(messages, signature)
+        if repeats >= TOOL_REPEAT_LIMIT - 1:
+            return _repeat_refusal(request, repeats)
+        return None
+
+    def wrap_tool_call(self, request, handler):
+        return self._refusal(request) or handler(request)
+
+    async def awrap_tool_call(self, request, handler):
+        return self._refusal(request) or await handler(request)
+
+
 class ContainToolErrors(AgentMiddleware):
     '''Turn a tool's exception into an error result instead of ending the run.
 
@@ -194,6 +329,11 @@ def _build(
         middleware=[
             # Outermost, so an error result produced below is bounded like any other.
             bound_tool_result,
+            # Then: a call this agent has already made twice over is refused without
+            # running, so a deterministic tool cannot hold the run until the recursion
+            # limit ends it. Above ContainToolErrors because it raises nothing to
+            # contain, and the refusal it returns is already the shape a model expects.
+            RefuseRepeatedToolCalls(),
             # An uncaught tool exception otherwise ends the whole run: ToolNode's default
             # handler re-raises everything except bad-arguments errors.
             ContainToolErrors(),

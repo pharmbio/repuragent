@@ -18,7 +18,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from app.config import APP_TITLE, DATABASE_PATH, SERVER_HOST, SERVER_PORT, logger
+from app.config import APP_TITLE, DATABASE_PATH, SERVER_HOST, SERVER_PORT, SUPERVISOR_MODEL, logger
 from app.web import case_studies
 from app.web.api import API
 from app.web.guard import LocalOnlyMiddleware
@@ -29,6 +29,7 @@ from backend.db import (
     get_checkpointer,
     import_legacy_conversations,
 )
+from backend.utils.chat_models import check_llm_connectivity
 from backend.utils.retention import retention_worker
 
 STATIC_ROOT = Path(__file__).resolve().parent / "static"
@@ -44,12 +45,16 @@ PAGES = {
 
 @asynccontextmanager
 async def _lifespan(_: FastAPI):
-    '''Open the database, verify the schema, carry old conversations forward.
+    '''Open the database, verify the schema, carry old conversations forward, reach the LLM.
 
     Doing this at startup rather than lazily means an unwritable database directory
     fails on boot with one clear error, instead of surfacing as an empty sidebar later.
     The order matters: the checkpointer creates its own tables, and the legacy import
     reads them to recover conversations that predate the `conversations` table.
+
+    The LLM check is the same idea and deliberately not fatal: the Open LLM service
+    being briefly unreachable should not stop the app from serving its pages, which are
+    also how you read what earlier runs produced.
 
     Parameters:
     ---------
@@ -63,6 +68,7 @@ async def _lifespan(_: FastAPI):
     await ConversationRepository().ensure_schema()
     await get_checkpointer()
     await import_legacy_conversations()
+    await check_llm_connectivity(SUPERVISOR_MODEL)
     await retention_worker.start()
     logger.info("%s ready on http://%s:%s (database: %s)", APP_TITLE, SERVER_HOST, SERVER_PORT, DATABASE_PATH)
     try:

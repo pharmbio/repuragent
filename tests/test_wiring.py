@@ -77,7 +77,6 @@ def test_repository_has_the_api_the_stores_call() -> None:
         "get_thread_timeline",
         "update_thread_timeline",
         "delete_thread",
-        "get_blank_thread",
     ):
         assert callable(getattr(ConversationRepository, name, None)), (
             f"ConversationRepository.{name} is missing"
@@ -130,7 +129,7 @@ def test_config_is_the_only_place_naming_a_model() -> None:
         if path.name == "config.py":
             continue
         text = path.read_text()
-        for marker in ("gpt-5", "gpt-4", "claude-", "o3-", "text-embedding"):
+        for marker in ("gpt-6", "gpt-5", "gpt-4", "claude-", "o3-", "text-embedding"):
             if marker in text:
                 offenders.append(f"{path}: {marker}")
     assert not offenders, "hard-coded model ids:\n  " + "\n  ".join(offenders)

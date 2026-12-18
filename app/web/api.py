@@ -31,7 +31,7 @@ from app.config import (
     MAX_UPLOAD_MB,
     logger,
 )
-from app.conversation_store import create_thread, delete_thread, ensure_blank_thread, load_threads
+from app.conversation_store import create_thread, delete_thread, load_threads
 from app.files import delete_thread_data, hash_file, list_upload_files, sanitize_filename
 from app.web import payloads
 from app.web.guard import known_thread
@@ -87,17 +87,6 @@ async def list_threads() -> List[Dict[str, Any]]:
 @API.post("/threads")
 async def new_thread() -> Dict[str, Any]:
     return _thread_row(await create_thread(DEFAULT_CONVERSATION_TITLE))
-
-
-@API.post("/threads/blank")
-async def blank_thread() -> Dict[str, Any]:
-    '''An empty conversation to land in, reused rather than created when one exists.
-
-    Opening the workspace calls this, so a first visit has somewhere to type and a
-    tenth visit does not leave ten empty conversations behind.
-    '''
-
-    return _thread_row(await ensure_blank_thread())
 
 
 @API.get("/threads/{thread_id}")

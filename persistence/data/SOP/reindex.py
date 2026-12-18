@@ -17,7 +17,7 @@ script is here rather than being a shell alias:
 
     1. the repository root has to be on `sys.path`, because `backend.sop_rag`
        imports `app.config`;
-    2. `OPENAI_API_KEY` has to be loaded from the repository's `.env`, which
+    2. `OPENLLM_API_KEY` has to be loaded from the repository's `.env`, which
        `app.config` does on import — but only if it can find the file, and it
        locates it relative to itself, so this only works once (1) is done.
 

@@ -22,7 +22,7 @@ architecture at its core, where the supervisor agent drives a team of five speci
 ## 1.2 Two Versions
 
 - **Local app:** the [GitHub Repo](https://github.com/pharmbio/repuragent) that you clone,
-  build and run in Docker Container, and keep input/ouput, files, conversation history entirely on your device. Nothing leaves your machine beyond the API calls authorised by your own `OPENAI_API_KEY`. Use the [Local App Guide](local.md) when you want full control and private processing (requires your own OpenAI API key).
+  build and run in Docker Container, and keep input/ouput, files, conversation history entirely on your device. Nothing leaves your machine beyond the API calls authorised by your own `OPENLLM_API_KEY`. Use the [Local App Guide](local.md) when you want full control and private processing (requires your own key for [SciLifeLab's Open LLM service](https://openllm.scilifelab.se/)).
 - **Web app:** hosted at [repuragent.serve.scilifelab.se](https://repuragent.serve.scilifelab.se).
   It uses the same core with Local, but is deployed on the SciLifeLab Serve infrastructure for multiple users. No installation is required for this version. Use the [Web App Guide](web.md) for instant use without managing hardware.
 
@@ -34,4 +34,4 @@ architecture at its core, where the supervisor agent drives a team of five speci
 | Authentication | None (single-user) | Email + password |
 | Short-term memory | Local SQLite (one file, no server) | PostgreSQL |
 | Long-term/episodic memory | Chroma DB | Chroma DB |
-| Extra dependencies | Docker Desktop, `OPENAI_API_KEY`, optional LangSmith keys | NO |
+| Extra dependencies | Docker Desktop, `OPENLLM_API_KEY`, optional LangSmith keys | NO |

@@ -6,7 +6,7 @@ The full script for local version is available on [github.com/pharmbio/repuragen
 
 | Requirement | Details |
 | --- | --- |
-| `OPENAI_API_KEY` | Mandatory. To audit OpenAI models |
+| `OPENLLM_API_KEY` | Mandatory. A key for [SciLifeLab's Open LLM service](https://openllm.scilifelab.se/), which serves every model the app uses — the agents and the retrieval embeddings alike. |
 | Docker Desktop | Mandatory. To run Docker Compose. Install Docker Desktop from [docker.com](https://www.docker.com/products/docker-desktop/). |
 | LangSmith | Optional. To trace the run in detail. More details on [smith.langchain.com](https://smith.langchain.com)
 
@@ -20,7 +20,7 @@ The full script for local version is available on [github.com/pharmbio/repuragen
    ```
 2. **Create `.env`**
    ```bash
-   echo "OPENAI_API_KEY=your-openai-api-key-here" > .env
+   echo "OPENLLM_API_KEY=your-openllm-api-key-here" > .env
    ```
 3. **Build and run**
    ```bash
@@ -80,8 +80,8 @@ The local version lets you inject your own SOP documents into the system.
   Uploads, results, embeddings, checkpoints, and logs stay under the repo folder you
   cloned. No data is sent out.
 - **No hidden uploads**  
-  The app never transmits your data except to the model endpoints you configure (OpenAI,
-  LangSmith). Review their own privacy terms—the local app relays your prompts/files
-  over the API calls your key authorises.
+  The app never transmits your data except to the model endpoints it uses (SciLifeLab's
+  Open LLM service, and LangSmith if you turn tracing on). Review their own privacy
+  terms—the local app relays your prompts/files over the API calls your key authorises.
 
 With the prerequisites in place, you can rely on this guide plus the [Usage Guidelines](shared_usage.md) to operate Repuragent locally.

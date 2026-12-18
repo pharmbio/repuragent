@@ -57,7 +57,7 @@ Version 2 keeps the same core engine as Version 1 but revises the planning contr
 
 ### Prerequisites
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/).
-- An OpenAI API key from [platform.openai.com](https://platform.openai.com/).
+- An API key for [SciLifeLab's Open LLM service](https://openllm.scilifelab.se/). You need to register an account there to get the API key.
 - (Optional) A LangSmith account for tracing, from [smith.langchain.com](https://smith.langchain.com/).
 
 ### Run with Docker
@@ -65,7 +65,7 @@ Version 2 keeps the same core engine as Version 1 but revises the planning contr
 ```bash
 git clone https://github.com/pharmbio/repuragent.git
 cd repuragent
-cp .env.example .env        # then put your OPENAI_API_KEY in it
+cp .env.example .env        # then put your OPENLLM_API_KEY in it
 docker compose up --build
 ```
 
@@ -77,7 +77,7 @@ only (`127.0.0.1:7860`), because anyone who can reach it can read every conversa
 
 ```bash
 pip install -r requirements.txt   # Python 3.12+, and a JRE for the CPSign models
-cp .env.example .env              # then put your OPENAI_API_KEY in it
+cp .env.example .env              # then put your OPENLLM_API_KEY in it
 python main.py                    # serves http://127.0.0.1:7860
 ```
 

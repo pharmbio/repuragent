@@ -17,7 +17,7 @@ python reindex.py --rebuild        # re-parse and re-embed everything (slow, cos
 python reindex.py --no-images      # skip figure descriptions, so no LLM calls at all
 ```
 
-It needs `OPENAI_API_KEY` in the repository's `.env` — it is read for you — and the built
+It needs `OPENLLM_API_KEY` in the repository's `.env` — it is read for you — and the built
 index is committed, so run it deliberately and commit what it writes to
 `persistence/memory/sop_documents/ensemble/`.
 

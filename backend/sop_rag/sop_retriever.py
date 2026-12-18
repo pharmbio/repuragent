@@ -10,10 +10,9 @@ from langchain_classic.storage import LocalFileStore, create_kv_docstore
 from langchain_community.retrievers import BM25Retriever
 from langchain_community.vectorstores import Chroma
 from langchain_core.documents import Document
-from langchain_openai import OpenAIEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-from app.config import OPENAI_API_KEY, logger
+from app.config import logger
 from backend.sop_rag.bm25_corpus import read_bm25_corpus
 from backend.sop_rag.config import (
     BM25_CORPUS_PATH,
@@ -27,6 +26,7 @@ from backend.sop_rag.config import (
     RETRIEVAL_CONFIG,
     SOURCE_KEY,
 )
+from backend.utils.embeddings import build_embeddings
 
 # Fuse function has two kinds: rank-based and score-based
 RANK_FUSIONS = ("rrf", "borda", "log_rank", "condorcet")
@@ -81,7 +81,7 @@ class EnsembleSOPRetriever:
     bm25_k1 (float): BM25 term-frequency saturation.
     bm25_b (float): BM25 length normalisation, in [0, 1].
     fuse_func (str): how the two rankings are combined; one of `FUSE_FUNCS`.
-    embeddings (Embeddings): the embedding function, defaulting to the configured OpenAI model.
+    embeddings (Embeddings): the embedding function, defaulting to the configured model.
     '''
 
     def __init__(
@@ -147,7 +147,7 @@ class EnsembleSOPRetriever:
 
         embeddings = self._embeddings
         if embeddings is None:
-            embeddings = OpenAIEmbeddings(model=EMBEDDING_MODEL, api_key=OPENAI_API_KEY)
+            embeddings = build_embeddings(EMBEDDING_MODEL)
 
         vectorstore = Chroma(
             collection_name=COLLECTION_NAME,

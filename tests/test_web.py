@@ -128,42 +128,24 @@ def test_a_thread_id_from_the_url_must_name_a_conversation_this_app_holds() -> N
         assert client.get(path).status_code == 404, path
 
 
-def test_opening_the_workspace_reuses_an_empty_conversation() -> None:
-    from tests.test_db import scoped_database as temporary_database
+def test_opening_the_workspace_starts_a_new_task() -> None:
+    '''Arriving with no conversation in the hash lands in a new task, and creates nothing.
 
-    async def scenario() -> None:
-        from app.conversation_store import ensure_blank_thread, load_threads, save_timeline
+    The conversation is created by the first message (or the first upload), so visiting
+    the workspace and leaving again does not add an empty row to the runs list.
+    '''
 
-        first = await ensure_blank_thread()
-        again = await ensure_blank_thread()
-        assert first.thread_id == again.thread_id
-        assert len(await load_threads()) == 1
-        # Once something has been sent to it, it is no longer the blank one.
-        await save_timeline(first.thread_id, {"timeline_snapshot": [{"kind": "user"}]})
-        fresh = await ensure_blank_thread()
-        assert fresh.thread_id != first.thread_id
-        assert len(await load_threads()) == 2
-
-    with temporary_database():
-        asyncio.run(scenario())
-
-
-def test_a_conversation_carried_forward_with_checkpoints_is_not_blank() -> None:
-    '''A pre-snapshot conversation has an empty timeline but a real history.'''
-
-    from tests.test_db import scoped_database as temporary_database
-
-    async def scenario() -> None:
-        from backend.db import connection as db
-        from app.conversation_store import create_thread, ensure_blank_thread
-
-        old = await create_thread("Imported")
-        await db.execute("CREATE TABLE IF NOT EXISTS checkpoints (thread_id TEXT, checkpoint_ns TEXT, checkpoint_id TEXT)")
-        await db.execute("INSERT INTO checkpoints VALUES (?, '', 'c1')", (old.thread_id,))
-        assert (await ensure_blank_thread()).thread_id != old.thread_id
-
-    with temporary_database():
-        asyncio.run(scenario())
+    source = (STATIC / "js/workspace.js").read_text()
+    init = source[source.index("function init()"):]
+    init = init[: init.index("})();")]
+    assert "newTask()" in init, "the workspace must land in a new task when no thread is named"
+    assert "/api/threads" not in init, "landing must not create or claim a conversation"
+    # Nothing may ask the server for a conversation to land in any more.
+    assert "/api/threads/blank" not in source
+    # The first message is what creates it.
+    send = source[source.index("async function send(text)"):]
+    send = send[: send.index("\n  }\n")]
+    assert 'if (!state.currentId)' in send and 'api("/api/threads", { method: "POST" })' in send
 
 
 def test_the_case_studies_are_catalogued_from_what_is_on_disk() -> None:

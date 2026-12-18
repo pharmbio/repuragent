@@ -33,9 +33,10 @@ class ScriptedChatModel(BaseChatModel):
     cursor: Dict[str, int] = {}
     calls: List[List[BaseMessage]] = []
     label: str = "scripted"
-    # "chat": string content, as Chat Completions returned it. "responses": a list of
-    # blocks — reasoning, text, one `function_call` per tool call — as the Responses
-    # API returns it through `backend/utils/openai_chat.py`.
+    # "chat": string content, which is what the Open LLM service returns and therefore
+    # what every new message looks like. "responses": a list of blocks — reasoning,
+    # text, one `function_call` per tool call — which is what the checkpointer still
+    # hands back for any conversation written while this app ran on the Responses API.
     shape: str = "chat"
 
     @property
@@ -92,8 +93,10 @@ class ScriptedChatModel(BaseChatModel):
         '''Stream a Responses-shaped message the way the real one arrives.
 
         Each block carries an `index`, which is how chunk aggregation keeps them apart,
-        and the text block arrives in pieces. Every chunk carries the response id, as
-        `ResponsesChatOpenAI` guarantees.
+        and the text block arrives in pieces. Every chunk carries the same id, which is
+        what the timeline matches streamed text to its finished message by. Kept after
+        the move off the Responses API, because the checkpointer still returns messages
+        in this shape and the graph has to replay them.
         '''
 
         for position, block in enumerate(message.content):

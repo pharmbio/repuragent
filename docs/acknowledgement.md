@@ -32,7 +32,7 @@ The `python_executor` tool in the data agent was built on the [Smolagents](https
 
 ## Unstructured
 
-Our SOP RAG system relies on [Unstructured](https://github.com/Unstructured-IO/unstructured) for parsing PDF files. Unstructured processes text, tables, and images before chunking and embedding them with the OpenAI embedding model, which is then stored in ChromaDB for semantic search later.
+Our SOP RAG system relies on [Unstructured](https://github.com/Unstructured-IO/unstructured) for parsing PDF files. Unstructured processes text, tables, and images before chunking and embedding them with the `bge-m3` embedding model served by SciLifeLab's Open LLM service, which is then stored in ChromaDB for semantic search later.
 
 
 ## CPSign package and TDC data

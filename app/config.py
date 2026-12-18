@@ -12,6 +12,7 @@ conversation id is the whole scope hierarchy.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 from pathlib import Path
@@ -52,6 +53,23 @@ def _float_env(name: str, default: float) -> float:
         return default
 
 
+def _json_env(name: str, default: dict) -> dict:
+    """A JSON object from the environment, falling back to `default` when unusable."""
+
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        logging.getLogger("repuragent").warning("%s is not valid JSON; using the default.", name)
+        return default
+    if not isinstance(parsed, dict):
+        logging.getLogger("repuragent").warning("%s must be a JSON object; using the default.", name)
+        return default
+    return parsed
+
+
 # Silences the tokenizers fork warning that HuggingFace emits under uvicorn.
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 
@@ -72,13 +90,70 @@ APP_DESCRIPTION = os.environ.get(
 GITHUB_URL = os.environ.get("GITHUB_URL", "https://github.com/pharmbio/repuragent")
 DOCS_URL = os.environ.get("DOCS_URL", "https://repuragent.readthedocs.io/")
 
-# --- Credentials --------------------------------------------------------------
+# --- LLM service --------------------------------------------------------------
+# Every model - chat and embedding - is served by SciLifeLab's Open LLM service: an
+# OpenAI-*compatible* Chat Completions endpoint in front of open-weight models. There
+# is no OpenAI account behind this app any more, and no `OPENAI_API_KEY`.
+#
+# "OpenAI-compatible" is the wire protocol, not the vendor: `langchain-openai` is still
+# the client, and `openai` is still a dependency, because that is the SDK the endpoint
+# speaks. Two things that protocol does *not* carry here:
+#
+# * No `/responses` route - a request there is answered `405 Method Not Allowed`, so
+#   this app is on Chat Completions and `AIMessage.content` is a plain string.
+#   Conversations checkpointed before the move still hold Responses-shaped content
+#   (`reasoning` / `function_call` blocks) in the SQLite checkpoints, and every reader
+#   in `core/agents/context.py` still handles both: old threads keep working.
+# * No server-side reasoning to replay, which is what `store=False` plus encrypted
+#   reasoning used to buy. Thinking is turned off instead, in `OPENLLM_EXTRA_BODY`.
+#
+# The key is the one thing that cannot be written down here, so it is the only thing
+# `.env` carries. The base URL, the model ids and the temperature are constants below
+# rather than `os.environ.get` with a default, because a default that `.env` also sets
+# is two sources of truth and the file silently wins. `OPENLLM_EXTRA_BODY` stays
+# environment-readable: it is the escape hatch for a model that rejects the default.
+OPENLLM_API_KEY = os.environ.get("OPENLLM_API_KEY")
 
-OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY")
+OPENLLM_BASE_URL = "https://openllm.scilifelab.se/api"
+# Every chat role falls back to this one. Ids served at the time of writing, each
+# checked against the endpoint:
+#   Qwen/Qwen3.8-27B   262k context, tool calls, structured output, multimodal.
+#   Qwen3-235B-A22B    tool calls and structured output, slower, *not* multimodal
+#                      despite what the service's own metadata claims - so it cannot
+#                      be SOP_IMAGE_DESCRIPTION_MODEL.
+#   Mistral-Large-3-675B-Instruct-2512-NVFP4
+#                      tool calls, but only with OPENLLM_EXTRA_BODY={} (see below).
+#   gemma3-27b         multimodal, but emits no tool calls at all: it answers chat
+#                      and so looks healthy, while no agent here can use it.
+#   bge-m3             embeddings, 1024 dimensions. Not a chat model.
+OPENLLM_MODEL = "Qwen/Qwen3.8-27B"
+# The OpenAI reasoning models rejected a temperature; these take one, and **not 0**.
+# At 0 a repeated tool call is an absorbing state: a deterministic tool returns what it
+# returned last time, the additions to the prompt carry no new information, the argmax
+# does not move, and the agent re-sends the identical call until `RECURSION_LIMIT` ends
+# the run - observed at 107 consecutive identical `python_executor` calls, each exactly
+# 171 output tokens.
+#
+# Raising it is not the cure, and measuring said so. Four completions of one prompt,
+# counting distinct outputs: at 0 with thinking off, 1 of 4; at 0.7 with thinking off,
+# still only 3 of 4, and a real run looped anyway for 22 identical calls. With thinking
+# left on it was 4 of 4 at *every* temperature, 0 included. The deliberation step is what
+# varies the output; temperature only widens an already-peaked distribution. So this is
+# a contributing setting, and `RefuseRepeatedToolCalls` is what actually bounds the
+# failure - see `OPENLLM_EXTRA_BODY` below and `TOOL_REPEAT_LIMIT`.
+OPENLLM_TEMPERATURE = 1.0
+# Passed straight through to the serving stack on every call. The default turns Qwen3's
+# thinking mode off: left on, the `<think>` block arrives as ordinary content and lands
+# in the transcript and in the report. It is a vLLM chat-template argument and not
+# universal - Mistral-Large refuses it outright (*"chat_template is not supported for
+# Mistral tokenizers"*), so that model needs `OPENLLM_EXTRA_BODY={}`.
+OPENLLM_EXTRA_BODY = _json_env(
+    "OPENLLM_EXTRA_BODY", {"chat_template_kwargs": {"enable_thinking": False}}
+)
 
-if not OPENAI_API_KEY:
-    # Better here than as an authentication error from OpenAI several layers deep.
-    logger.warning("OPENAI_API_KEY is not set; model calls will fail.")
+if not OPENLLM_API_KEY:
+    # Better here than as an authentication error from the service several layers deep.
+    logger.warning("OPENLLM_API_KEY is not set; model calls will fail.")
 
 # --- Filesystem ---------------------------------------------------------------
 
@@ -119,29 +194,56 @@ DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
 DATABASE_TIMEOUT_SECONDS = _float_env("DATABASE_TIMEOUT_SECONDS", 30.0)
 
 # --- Models -------------------------------------------------------------------
-# One knob per role. The planner and the data agent do the hardest reasoning; the
-# routers and judges are single-decision calls and run on a smaller model.
-# Every one of them is called through the Responses API (`backend/utils/openai_chat.py`).
-# gpt-5-mini and gpt-5-nano were retired, and gpt-6.1-terra after them: every role
-# that is not on gpt-5.2 now runs on gpt-6-luna.
+# One knob per role, each falling back to OPENLLM_MODEL. The split that used to be
+# here - the planner and the data agent on the strongest model, the routers and judges
+# on a cheaper one - is gone with the OpenAI tiers: the service prices nothing per
+# token, so there is no reason to route a role to a weaker model. Set a role's variable
+# to override it, which is how one role goes on another served id. Every one of them is
+# built by `backend/utils/chat_models.py`.
 
-PLANNING_MODEL = os.environ.get("PLANNING_MODEL", "gpt-5.2-2025-12-11")
-SUPERVISOR_MODEL = os.environ.get("SUPERVISOR_MODEL", "gpt-5.2-2025-12-11")
-DATA_MODEL = os.environ.get("DATA_MODEL", "gpt-5.2-2025-12-11")
-RESEARCH_MODEL = os.environ.get("RESEARCH_MODEL", "gpt-6-luna")
-PREDICTION_MODEL = os.environ.get("PREDICTION_MODEL", "gpt-6-luna")
-REPORT_MODEL = os.environ.get("REPORT_MODEL", "gpt-6-luna")
-TASK_CLASSIFIER_MODEL = os.environ.get("TASK_CLASSIFIER_MODEL", "gpt-6-luna")
-APPROVAL_JUDGE_MODEL = os.environ.get("APPROVAL_JUDGE_MODEL", "gpt-6-luna")
-CONTEXT_SUMMARY_MODEL = os.environ.get("CONTEXT_SUMMARY_MODEL", "gpt-5.2-2025-12-11")
-# Was gpt-4o-mini. Every model is built with `include=["reasoning.encrypted_content"]`,
-# which a non-reasoning model refuses outright ("Encrypted content is not supported
-# with this model"), so "Remember this plan" failed on every click.
-EPISODE_EXTRACTION_MODEL = os.environ.get("EPISODE_EXTRACTION_MODEL", "gpt-6-luna")
 
-# SOP indexing
-SOP_IMAGE_DESCRIPTION_MODEL = os.environ.get("SOP_IMAGE_DESCRIPTION_MODEL", "gpt-6-luna")
-SOP_EMBEDDING_MODEL = os.environ.get("SOP_EMBEDDING_MODEL", "text-embedding-3-large")
+def _role_model(name: str) -> str:
+    '''The model id for one role: its own variable, else OPENLLM_MODEL.
+
+    Parameters:
+    ---------
+    name (str): the environment variable for this role, e.g. `PLANNING_MODEL`.
+
+    Returns:
+    ----------
+    model_id (str): the model id this role is built with.
+    '''
+
+    override = os.environ.get(name)
+    return override.strip() if override and override.strip() else OPENLLM_MODEL
+
+
+PLANNING_MODEL = _role_model("PLANNING_MODEL")
+SUPERVISOR_MODEL = _role_model("SUPERVISOR_MODEL")
+DATA_MODEL = _role_model("DATA_MODEL")
+RESEARCH_MODEL = _role_model("RESEARCH_MODEL")
+PREDICTION_MODEL = _role_model("PREDICTION_MODEL")
+REPORT_MODEL = _role_model("REPORT_MODEL")
+TASK_CLASSIFIER_MODEL = _role_model("TASK_CLASSIFIER_MODEL")
+APPROVAL_JUDGE_MODEL = _role_model("APPROVAL_JUDGE_MODEL")
+CONTEXT_SUMMARY_MODEL = _role_model("CONTEXT_SUMMARY_MODEL")
+EPISODE_EXTRACTION_MODEL = _role_model("EPISODE_EXTRACTION_MODEL")
+
+# SOP indexing. The description model reads page images, so it has to be a served model
+# that is genuinely multimodal - which `Qwen3-235B-A22B` is not, whatever the service's
+# metadata says. The embedding model is `bge-m3`, and the index committed in
+# `persistence/` is built with it: `COLLECTION_NAME` carries the model id and the
+# indexer refuses a manifest naming a different one, so changing this means
+# `python -m backend.sop_rag.sop_indexer --rebuild` rather than a silent mismatch.
+SOP_IMAGE_DESCRIPTION_MODEL = _role_model("SOP_IMAGE_DESCRIPTION_MODEL")
+SOP_EMBEDDING_MODEL = "bge-m3"
+
+# How many identical consecutive tool calls an agent may make before the next one is
+# refused instead of run (`RefuseRepeatedToolCalls`). 1 and 2 are a call and a retry,
+# which is legitimate after a transient failure; by 3 the agent has stopped choosing.
+# Observed before this existed: 22 byte-identical `python_executor` calls in one run and
+# 107 in another, each ending at RECURSION_LIMIT with nothing recorded. 0 disables it.
+TOOL_REPEAT_LIMIT = _int_env("TOOL_REPEAT_LIMIT", 3)
 
 # Counts every superstep across the graph and its sub-agents, so roughly two per
 # model+tool exchange. A plan-driven repurposing run delegates to three specialists

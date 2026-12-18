@@ -20,7 +20,7 @@ from app.config import (
     MEMORY_DIR,
     logger,
 )
-from backend.utils.openai_chat import build_chat_model
+from backend.utils.chat_models import build_chat_model
 from core.agents.context import render_transcript
 
 

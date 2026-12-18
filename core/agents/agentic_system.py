@@ -21,7 +21,7 @@ from app.config import (
     logger,
 )
 from backend.utils import plan_store
-from backend.utils.openai_chat import build_chat_model
+from backend.utils.chat_models import build_chat_model
 from core.agents.agents import (
     build_data_agent,
     build_planning_agent,
@@ -99,13 +99,14 @@ _context_summarizer = None
 _task_classifier = None
 
 
-# Every chat model is built by `build_chat_model` (Responses API); ids live in app/config.py.
+# Every chat model is built by `build_chat_model` (the Open LLM service); ids live in
+# app/config.py.
 def _chat(model_name: str, *, stream: bool = True):
     return build_chat_model(model_name, stream=stream)
 
 
 # The three helpers are structured-output calls, so they never stream: see
-# `build_chat_model` for why a streamed one is refused by the Responses API.
+# `build_chat_model` for why one code path is kept rather than two.
 
 def _get_approval_judge():
     global _approval_judge

@@ -3,19 +3,19 @@
     "chunk_overlap": 50,
     "chunk_size": 200
   },
-  "collection_name": "sop_rag_text-embedding-3-large_c200_o50",
-  "embedding_model": "text-embedding-3-large",
+  "collection_name": "sop_rag_bge-m3_c200_o50",
+  "embedding_model": "bge-m3",
   "manifest_version": 6,
   "sources": {
     "ANNEX2_R4ALL_SOG_DetectingManagingNuisanceCompounds.pdf": {
       "bytes": 473487,
       "children": 75,
       "described_images": true,
-      "indexed_at": "2026-08-25T14:24:17+00:00",
+      "indexed_at": "2026-12-18T11:38:12+00:00",
       "parent_ids": [
-        "a0801dbd-eddc-4b00-8983-4447440a2557",
-        "cb7a448e-4426-4104-af66-940e7722cc48",
-        "e2ca5e20-de41-4d9a-ac36-1701a9a6d91b"
+        "91d552ff-9ec5-4a05-89d7-228dae5f93d4",
+        "d5cd1f6b-8b02-43e8-bb42-46f65a42fd2b",
+        "f317f5dc-89e0-4781-bf0b-efc8f09c4ce9"
       ],
       "parents": 3,
       "sha256": "b705847b9738a1399a5a801999970725cdd698f675c5cfe3caa6bf6b7f5f8396",
@@ -25,11 +25,11 @@
       "bytes": 1379652,
       "children": 88,
       "described_images": true,
-      "indexed_at": "2026-08-25T14:25:35+00:00",
+      "indexed_at": "2026-12-18T11:39:20+00:00",
       "parent_ids": [
-        "0cfa8a9c-5f8c-4e3b-ae08-2541fda6d4c4",
-        "9185c43d-f77a-45a7-aebb-3fb43e4dfc15",
-        "9f11aad7-555e-4670-a48d-2807e288443c"
+        "a102c23f-2943-4732-aa56-e2a244551a4d",
+        "05e883f0-a2f1-4d06-9dce-b30c2d7c3ace",
+        "c67a4f79-f8a9-4519-aff9-c47aadaaf8cc"
       ],
       "parents": 3,
       "sha256": "006c2b3ffcb8c227b6f18de0e707df276717871f75e24f48479af871e77f162d",
@@ -39,12 +39,12 @@
       "bytes": 780852,
       "children": 134,
       "described_images": true,
-      "indexed_at": "2026-08-25T14:26:54+00:00",
+      "indexed_at": "2026-12-18T11:40:29+00:00",
       "parent_ids": [
-        "430a1613-8c9f-470d-bd4b-9b09b21d7240",
-        "d7633643-0dc9-4a47-9179-87e6d22b5514",
-        "7dee68e5-da66-48aa-b16f-5ca6a12af4ca",
-        "70e82f37-cc55-47dd-affc-c2bd3abe9156"
+        "3b004443-c37e-486e-9c0b-e1180f4714dd",
+        "e48010b7-912f-43b7-8a24-12ba94c53361",
+        "4f3cc320-2b53-4f12-8f45-75467fc3cbfb",
+        "2642c903-94f2-4266-9df4-c89d48965f43"
       ],
       "parents": 4,
       "sha256": "ac41d28d7052d79f9141a3f48be8c8b8fdb3959e2657b84d81d0aa80be836ede",
@@ -52,23 +52,23 @@
     },
     "REMEDI4ALL_D4.1_Report-on-AI-tools_v2.pdf": {
       "bytes": 1825031,
-      "children": 456,
+      "children": 453,
       "described_images": true,
-      "indexed_at": "2026-08-25T14:29:55+00:00",
+      "indexed_at": "2026-12-18T11:42:36+00:00",
       "parent_ids": [
-        "8ac25ff6-4b05-4c45-8971-ea0ae9dcdf4a",
-        "a12d4134-7bad-463f-82f8-7143ed735037",
-        "243a8c00-51c6-4226-95a3-951da051929f",
-        "1a28db1c-b831-4a78-be93-810690d95a14",
-        "085db520-9bcd-4cdc-99fa-c389ee3896aa",
-        "725213cf-c1d8-4dd8-be65-2e7c526bdce3",
-        "46b27ded-91ad-4382-8efc-1b41e0f645b9",
-        "271950fc-240d-4dd5-aafd-fa46d8c01607",
-        "a777641f-742b-45f9-b1c4-d789203feec0",
-        "881f1e6e-f890-4761-b103-662c0953b1e0",
-        "fea13479-cb76-4694-87a6-3172c7bed102",
-        "71a13a78-8ba5-4f14-a256-d323189c6ab6",
-        "6a963620-a10e-4e05-a39f-bbd205cdbda0"
+        "aa762203-45ad-49d0-979e-3b06b4fd61bf",
+        "0d6fc718-52b7-4633-8f55-51192e5734fd",
+        "3aa8a659-62fd-41ac-8a14-3fb89a80b4ef",
+        "438aa6d9-73da-47ac-8772-3aab3cc2b40e",
+        "50159a92-375a-4b54-9947-970ff327610f",
+        "935e7629-796b-4438-962c-c298901919b2",
+        "7e7437e0-30b9-4f1b-939f-0877aa6a33d4",
+        "5330d25f-cd83-470a-9ef6-c2706854c761",
+        "1b007404-3bd3-4bd4-95f1-aa810a07a263",
+        "8db8914d-09da-4a67-81a4-7caaf3a79771",
+        "6c0a2ae4-9575-47a3-899f-21c85e19ba64",
+        "82bdaea4-f167-4f63-8867-0f92779ab8a0",
+        "342a0f53-d11f-48c8-98b4-d13052cf012a"
       ],
       "parents": 13,
       "sha256": "ecbf00931d43997bfb919f0e2ce4753d9a75792944b971e32aa1783c23ef3c0a",
@@ -78,19 +78,19 @@
       "bytes": 832910,
       "children": 298,
       "described_images": true,
-      "indexed_at": "2026-08-25T14:31:50+00:00",
+      "indexed_at": "2026-12-18T11:44:31+00:00",
       "parent_ids": [
-        "f516c0cd-375d-48a2-adbe-10ad7b71cb38",
-        "c872ae44-34c6-404b-8a10-6f3c58c8445b",
-        "cdcebde8-330d-470f-8b96-fc10ced80c7f",
-        "982c8dc1-cbf8-4635-92c4-9bd8849611e0",
-        "61fe5d5b-b519-4a63-8f16-8118db3a8964",
-        "df381463-6915-4fcf-a2b8-97a613129f90",
-        "4cd8c08f-4b2e-4ce9-9362-319d0f553bfc",
-        "f311e301-9ef7-4b33-b77d-0153812a02c7",
-        "8ed6417f-28c2-4c8b-a32f-1750c49c1aaf",
-        "e0f8addc-ac08-40e1-87d5-85489da370e1",
-        "14b62040-6713-4b8c-ae53-aac81973f5d8"
+        "9931f3d3-cd0e-4895-be61-d9e446c6367e",
+        "908257c6-fe0c-45d0-b7f9-72e9ee9821cb",
+        "3ddb3ce5-eec1-479e-baf8-62ea739de6d8",
+        "ce06d42b-9bb2-47f2-abe7-e92ff8d51429",
+        "e2316147-af66-4689-ac0d-570d8454dd42",
+        "b2cc109a-6215-44a3-814f-b75f8a1d23d0",
+        "7591a957-1b73-4e35-baae-ee40ef948b36",
+        "7397fb3e-92e2-498c-bee5-8e70d8fcce25",
+        "8a392461-c0e2-4555-ac6c-4aa234097bcc",
+        "0383fd21-2a9b-440f-ae81-3b92d4cb14a3",
+        "498e6044-45e7-49c7-ad9f-6efc5d3e82e1"
       ],
       "parents": 11,
       "sha256": "c3b50e5a0d43ddd7761bf16eb0c8e16400bf8617fe5f18a79807cff595daa3b1",
@@ -98,15 +98,15 @@
     },
     "REMEDI4All_SOP_Two drug combination test detection of synergetic anti-proliferative effect in cancer cell lines_KI.pdf": {
       "bytes": 885439,
-      "children": 162,
+      "children": 161,
       "described_images": true,
-      "indexed_at": "2026-08-25T14:34:00+00:00",
+      "indexed_at": "2026-12-18T11:46:33+00:00",
       "parent_ids": [
-        "3415071b-e00c-438b-a3e4-b4c5194401e9",
-        "e82855ce-0fd2-403f-86a3-63013462d7e9",
-        "426b48ba-6220-40e2-bd9d-1a7241cfa6d8",
-        "ca1643ca-b7ca-47a2-8af5-b2007f99c62c",
-        "b0f99685-4834-47ca-a774-7a0fef05c1b5"
+        "f66a53bc-b4d9-4680-9105-686d21533396",
+        "466c62be-a062-4f44-90d9-e5bc5c304881",
+        "967af5f1-05e9-4a7e-83de-431be80b6736",
+        "91d8be8a-c221-465f-b404-f4cac63fa502",
+        "93362bbd-2a41-43c5-8f11-8ed9f318ba7c"
       ],
       "parents": 5,
       "sha256": "8a565a566a8e5af17007cdeffbad39b271e427f450fea11b188c37d84f0d0f04",
@@ -114,14 +114,14 @@
     },
     "REMEDI4All_SOPs_Cell_Painting_SOP_final.pdf": {
       "bytes": 612560,
-      "children": 110,
+      "children": 109,
       "described_images": true,
-      "indexed_at": "2026-08-25T14:35:02+00:00",
+      "indexed_at": "2026-12-18T11:47:32+00:00",
       "parent_ids": [
-        "fa184267-ce07-4a19-b786-8d4c6da11ae2",
-        "2b2b7af9-06b0-4a7c-b6e6-1c1dff761111",
-        "d1e300ea-e12e-44af-a492-6111bd4f2010",
-        "964ccfbc-5be0-4c8f-a46e-6a5199f2c9b5"
+        "df1bcd23-a0b7-471a-a2cd-e56e5615a818",
+        "34ac033d-9b87-4b7c-8b2d-1d03d142c5f2",
+        "bdf332f1-dccb-4d73-a143-eb0718e2fbb1",
+        "064d1ccd-5814-4521-ae1b-a389f5becad5"
       ],
       "parents": 4,
       "sha256": "872d1d739982953e528c600eacc729b9ec8f01b1daabb0114cf4e1ff4dd46960",
@@ -129,13 +129,13 @@
     },
     "REMEDI4All_SOPs_HCS_phospholipidosis_KQ_250210.pdf": {
       "bytes": 881378,
-      "children": 59,
+      "children": 52,
       "described_images": true,
-      "indexed_at": "2026-08-25T14:36:01+00:00",
+      "indexed_at": "2026-12-18T11:51:20+00:00",
       "parent_ids": [
-        "fde44a46-23be-4b72-b445-84508426fff3",
-        "19ec4b83-e78e-435d-93d4-d17cf2a4825a",
-        "c95debdb-bf38-479a-a467-ff59974d3ccb"
+        "d13a57d2-48a7-4d8c-9a6a-6a5fbdcd7040",
+        "575e1c97-be79-49b4-99fb-03f26bba6ee0",
+        "bc659339-4ab6-4c1d-a7bd-b3bca7de78c2"
       ],
       "parents": 3,
       "sha256": "051f504f84b62201c923f24f7b0f5c9e29e380138551a926fdd81288fb28df56",
@@ -145,14 +145,14 @@
       "bytes": 872392,
       "children": 133,
       "described_images": true,
-      "indexed_at": "2026-08-25T14:37:04+00:00",
+      "indexed_at": "2026-12-18T11:52:22+00:00",
       "parent_ids": [
-        "c4ee4dfa-499c-4ec4-9ff5-f6144e5a3eba",
-        "a132b00b-304b-4c8f-9db4-8b6d532364b2",
-        "72c940c6-fcf7-43bd-8cf8-44e81c2cf87b",
-        "a47a7e66-ce43-4c02-9e59-d7ea361268b6",
-        "e4121ce8-e535-4213-bd5f-f942924a80a6",
-        "babdd78c-4b60-4686-b30c-f6dfe27b7ae6"
+        "050c0743-a5b3-44ed-92e9-6a0e68e619d2",
+        "9c9c1dfc-4b7e-425b-9c62-1d9d20e80a08",
+        "97dd365d-110f-4561-84bb-48d4f30ae87a",
+        "0c25c2a9-5184-48b5-a8de-bdb903ec1a9c",
+        "acca752c-84f0-4cc5-a8b9-5d0cd9f44542",
+        "32881eeb-2489-4e3a-88ea-200bd0d34791"
       ],
       "parents": 6,
       "sha256": "4dc974c507e599e56e1bf6fb2ad08f4b63f1f460e9057abd464a26d5ba2c2bc5",
@@ -160,14 +160,14 @@
     },
     "REMEDi4ALL_SOPs_CETSA.pdf": {
       "bytes": 618478,
-      "children": 93,
+      "children": 96,
       "described_images": true,
-      "indexed_at": "2026-08-25T14:37:51+00:00",
+      "indexed_at": "2026-12-18T11:54:05+00:00",
       "parent_ids": [
-        "d95625df-11bc-4de9-8467-b11afbad9052",
-        "3f5b7a88-1ffc-4fae-9d43-a6b4c2544ce9",
-        "27509421-f764-4c3c-94c0-43c73a4de456",
-        "1298466f-56dd-4472-b3c5-035e0f6f7411"
+        "b2aacb5c-f155-4961-8e04-1987909b72f2",
+        "f438c468-be73-4a10-b5b5-6d2943133bbd",
+        "8c050fc3-f49c-4507-8cae-91d4a13ac6b2",
+        "29f8cc18-a735-4d05-8b6b-6450245e0eca"
       ],
       "parents": 4,
       "sha256": "2db75799567f6bf06fc9e1f0eed5344baa9b7abac1cf64af896ae803249fffd0",
@@ -175,20 +175,20 @@
     },
     "SOP-INT-NA-1_3_Drug_combination_screening.pdf": {
       "bytes": 722426,
-      "children": 91,
+      "children": 92,
       "described_images": true,
-      "indexed_at": "2026-08-25T14:38:35+00:00",
+      "indexed_at": "2026-12-18T11:54:38+00:00",
       "parent_ids": [
-        "891e1188-a71c-4840-859d-f83952697ffb",
-        "526cd26c-2724-43b6-9105-e0c85948d4f4",
-        "df74f2de-0f21-4a07-872b-25419381e913",
-        "4176d990-1402-4e5b-82a3-acf4d3ffe524",
-        "31acb9e5-d59b-4b7d-8a22-1d0766560be5"
+        "2f4fe406-2dba-4343-a628-e870836553c2",
+        "ef960a46-863e-401d-b428-56f1e2f6a2de",
+        "3b1590ae-2e63-4b2d-b591-d6d3affb9e8e",
+        "0705f7df-3ed0-4015-9390-3c6140517981",
+        "e8d48e92-34a1-4e51-a2a8-73801e5ca00f"
       ],
       "parents": 5,
       "sha256": "884e1568e83b930b401d9555ff87fe2ddd98365087c13a52b63c7fcd6cb8a5e4",
       "strategy": "hi_res"
     }
   },
-  "updated_at": "2026-08-25T14:38:35+00:00"
+  "updated_at": "2026-12-18T11:54:38+00:00"
 }

@@ -192,7 +192,7 @@ def tool_pairing_problems(
     '''Every reason a chat API would reject this message list, as the API checks it.
 
     Scripted models accept anything, so a view that only a real provider would refuse
-    passes the suite silently. This applies the two rules OpenAI enforces:
+    passes the suite silently. This applies the two rules the chat API enforces:
 
     * a `tool` message must answer a `tool_call` on an *earlier* message —
       *"messages with role 'tool' must be a response to a preceeding message with
